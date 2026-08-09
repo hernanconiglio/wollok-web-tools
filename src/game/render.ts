@@ -197,7 +197,16 @@ function render(game: Game, sketch: p5, images: Map<string, p5.Image>) {
     }
   }
 
-  messagesToDraw.forEach(drawMessage(sketch))
+messagesToDraw.forEach(drawMessage(sketch))
 
+  if (game.mouseEnabled) drawPointer(sketch)
+}
 
+function drawPointer(sketch: p5): void {
+  sketch.push()
+  sketch.noFill()
+  sketch.stroke('red')
+  sketch.strokeWeight(2)
+  sketch.circle(sketch.mouseX, sketch.mouseY, 12)
+  sketch.pop()
 }

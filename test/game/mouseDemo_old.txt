@@ -1,0 +1,42 @@
+import wollok.game.*
+
+object contador {
+  var puntos = 0
+  method sumar() { puntos += 1 }
+  method puntos() = puntos
+}
+
+object manzana {
+  var property position = game.at(4, 3)
+  const property image = "wko.png"
+}
+
+object personaje {
+  var property position = game.at(0, 0)
+  const property image = "wko.png"
+}
+
+program juegoMouse {
+  game.width(10)
+  game.height(8)
+  game.addVisual(manzana)
+  game.addVisual(personaje)
+
+  mouse.enable()
+
+  mouse.onClickDo { posicion =>
+    if (posicion == manzana.position()) {
+      game.say(manzana, "¡Ñam!")
+      contador.sumar()
+      manzana.position(game.at((0..9).anyOne(), (0..7).anyOne()))
+    } else {
+      game.say(personaje, "puntos: " + contador.puntos())
+    }
+  }
+
+  mouse.onDoubleClickDo { posicion =>
+    personaje.position(posicion)
+  }
+
+  game.start()
+}

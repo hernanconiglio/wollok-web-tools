@@ -134,3 +134,31 @@ export function soundState(soundInstance: RuntimeObject): SoundState {
     loop: soundInstance.get('loop')!.innerBoolean!,
   }
 }
+
+export function buildClickEvent(interpreter: Interpreter): RuntimeObject {
+  return interpreter.list(interpreter.reify('click'))
+}
+
+export function buildDoubleClickEvent(interpreter: Interpreter): RuntimeObject {
+  return interpreter.list(interpreter.reify('dblclick'))
+}
+
+export function isMouseEnabled(interpreter: Interpreter): boolean {
+  return interpreter.object('wollok.game.mouse').get('enabled')?.innerBoolean ?? false
+}
+
+export function updateMousePosition(interpreter: Interpreter, x: number, y: number): void {
+  const mouseWko = interpreter.object('wollok.game.mouse')
+  const gameWko = interpreter.object('wollok.game.game')
+  const position = interpreter.send('at', gameWko, interpreter.reify(x), interpreter.reify(y))!
+  mouseWko.set('position', position)
+}
+
+export function boardCellFromPixel(
+  px: number, py: number, canvasHeight: number,
+  cellSize: number, boardWidth: number, boardHeight: number
+): { x: number; y: number } {
+  const x = Math.min(boardWidth - 1, Math.max(0, Math.floor(px / cellSize)))
+  const y = Math.min(boardHeight - 1, Math.max(0, Math.floor((canvasHeight - py) / cellSize)))
+  return { x, y }
+}

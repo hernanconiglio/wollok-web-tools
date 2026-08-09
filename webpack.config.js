@@ -25,6 +25,7 @@ export default {
       ".mjs": [".mjs", ".mts"],
     },
     fallback: { console: false },
+    symlinks: false,   // <-- agregar esta línea
   },
   plugins: [
     new CleanWebpackPlugin({

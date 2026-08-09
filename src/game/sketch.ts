@@ -4,7 +4,7 @@ import Game from './game.js'
 import { MediaFile } from './gameProject.js'
 import { GameSound } from './gameSound.js'
 import { resizeCanvas } from './render.js'
-import { wKeyCode } from './utils.js'
+import { wKeyCode, boardCellFromPixel } from './utils.js'
 import { Howl } from 'howler'
 import BASE64_IMAGES from './images'
 
@@ -69,6 +69,32 @@ export const sketch = (game: Game, projectImages: MediaFile[], projectSounds: Me
   p.keyReleased = () => {
     const keyCode = wKeyCode(p.key, p.keyCode)
     game.queueKeyReleaseEvent(keyCode, 'ANY')
+    return false
+  }
+
+  const withinCanvas = () =>
+    p.mouseX >= 0 && p.mouseX < p.width && p.mouseY >= 0 && p.mouseY < p.height
+
+  const mouseCell = () => {
+    const { height } = game.canvasResolution
+    const { cellSize, width: boardWidth, height: boardHeight } = game.board
+    return boardCellFromPixel(p.mouseX, p.mouseY, height, cellSize, boardWidth, boardHeight)
+  }
+
+  p.mouseClicked = () => {
+    console.log('mouseClicked!', 'enabled:', game.mouseEnabled, 'within:', withinCanvas())
+    if (!gamePaused && game.mouseEnabled && withinCanvas()) {
+      const { x, y } = mouseCell()
+      game.queueMouseClickEvent(x, y)
+    }
+    return false
+  }
+
+  p.doubleClicked = () => {
+    if (!gamePaused && game.mouseEnabled && withinCanvas()) {
+      const { x, y } = mouseCell()
+      game.queueMouseDoubleClickEvent(x, y)
+    }
     return false
   }
 

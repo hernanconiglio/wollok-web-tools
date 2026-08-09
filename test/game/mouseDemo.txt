@@ -1,0 +1,45 @@
+import wollok.game.*
+
+object elmer {
+  const property position = game.at(0, 0)
+  const property image = "elmer.png"
+}
+
+object lucas {
+  var property position = game.at(5, 4)
+  var muerto = false
+
+  method image() = if (muerto) "lucas_enojado.png" else "lucas.png"
+
+  method estaVivo() = not muerto
+
+  method recibirDisparo() {
+    muerto = true
+    game.schedule(2000, { self.revivir() })
+  }
+
+  method revivir() {
+    muerto = false
+    position = game.at((0..9).anyOne(), (0..7).anyOne())
+  }
+}
+
+program juegoMouse {
+  game.width(10)
+  game.height(8)
+  game.addVisual(elmer)
+  game.addVisual(lucas)
+
+  mouse.enable()
+
+  mouse.onClickDo { posicionClick =>
+    if (lucas.estaVivo() and posicionClick == lucas.position()) {
+      game.say(elmer, "¡Le di!")
+      lucas.recibirDisparo()
+    } else {
+      game.say(elmer, "Fallé")
+    }
+  }
+
+  game.start()
+}

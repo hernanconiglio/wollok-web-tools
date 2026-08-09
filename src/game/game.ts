@@ -6,7 +6,7 @@ import { GameSound } from './gameSound.js'
 import { step } from './render.js'
 import { sketch } from './sketch.js'
 import { Howl } from 'howler'
-import { Asset, BoardState, Resolution, SoundState, VisualState, boardState, buildKeyPressEvent, buildKeyReleaseEvent, canvasResolution, flushEvents, queueEvent, soundState, visualState } from './utils.js'
+import { Asset, BoardState, Resolution, SoundState, VisualState, boardState, buildKeyPressEvent, buildKeyReleaseEvent, canvasResolution, flushEvents, queueEvent, soundState, visualState, buildClickEvent, buildDoubleClickEvent, isMouseEnabled, updateMousePosition } from './utils.js'
 
 const { round } = Math
 
@@ -29,6 +29,9 @@ export interface Game {
   queueKeyReleaseEvent(...events: string[]): void
   flushEvents(ms: number): void
   step(sketch: p5, gameState: GameState): void
+  queueMouseClickEvent(x: number, y: number): void
+  queueMouseDoubleClickEvent(x: number, y: number): void
+  get mouseEnabled(): boolean
 }
 
 export class LocalGame implements Game {
@@ -70,7 +73,17 @@ export class LocalGame implements Game {
   queueKeyReleaseEvent(...events: string[]): void {
     queueEvent(this.interpreter, ...events.map(code => buildKeyReleaseEvent(this.interpreter, code)))
   }
+  queueMouseClickEvent(x: number, y: number): void {
+    updateMousePosition(this.interpreter, x, y)
+    queueEvent(this.interpreter, buildClickEvent(this.interpreter))
+  }
 
+  queueMouseDoubleClickEvent(x: number, y: number): void {
+    updateMousePosition(this.interpreter, x, y)
+    queueEvent(this.interpreter, buildDoubleClickEvent(this.interpreter))
+  }
+
+  get mouseEnabled(): boolean { return isMouseEnabled(this.interpreter) }
   flushEvents(ms: number): void{
     flushEvents(this.interpreter, ms)
   }
@@ -84,34 +97,28 @@ export class LocalGame implements Game {
 
 export class SocketGame implements Game {
   socket: Socket
-
   board: BoardState
   images: MediaFile[] = []
   sounds: MediaFile[] = []
-
   visuals: VisualState[] = []
   soundStates: SoundState[] = []
-
   running = false
+  mouseEnabled = false
 
   constructor(socket: Socket) {
     this.socket = socket
-
     this.socket.emit('ready')
 
     socket.on('board', data => this.board = data)
     socket.on('visuals', data => this.visuals = data)
     socket.on('sounds', data => this.soundStates = data)
+    socket.on('mouseEnabled', (data: boolean) => this.mouseEnabled = data)   // <-- nuevo
 
     socket.on('images', (imgs: Asset[]) => {
-      imgs.forEach(({ name, url }) =>
-        this.images.push({ possiblePaths: [name], url })
-      )
+      imgs.forEach(({ name, url }) => this.images.push({ possiblePaths: [name], url }))
     })
     socket.on('music', (sounds: Asset[]) => {
-      sounds.forEach(({ name, url }) =>
-        this.sounds.push({ possiblePaths: [name], url })
-      )
+      sounds.forEach(({ name, url }) => this.sounds.push({ possiblePaths: [name], url }))
     })
 
     // eslint-disable-next-line no-console
@@ -139,6 +146,13 @@ export class SocketGame implements Game {
     this.socket.emit('keyReleased', events)
   }
 
+  queueMouseClickEvent(x: number, y: number): void {
+    this.socket.emit('mouseClicked', { x, y })
+  }
+
+  queueMouseDoubleClickEvent(x: number, y: number): void {
+    this.socket.emit('mouseDoubleClicked', { x, y })
+  }
   flushEvents(_ms: number): void {
     // Do nothing, already managed by the server
   }

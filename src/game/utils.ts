@@ -117,6 +117,7 @@ export function boardState(game: RuntimeObject): BoardState {
 }
 
 export type SoundStatus = 'played' | 'paused' | 'stopped'
+
 export interface SoundState {
   id: Id;
   file: string;
@@ -161,4 +162,24 @@ export function boardCellFromPixel(
   const x = Math.min(boardWidth - 1, Math.max(0, Math.floor(px / cellSize)))
   const y = Math.min(boardHeight - 1, Math.max(0, Math.floor((canvasHeight - py) / cellSize)))
   return { x, y }
+}
+
+export function buildRightClickEvent(interpreter: Interpreter): RuntimeObject {
+  return interpreter.list(interpreter.reify('rightclick'))
+}
+
+export function buildMouseDownEvent(interpreter: Interpreter): RuntimeObject {
+  return interpreter.list(interpreter.reify('mousedown'))
+}
+
+export function buildMouseUpEvent(interpreter: Interpreter): RuntimeObject {
+  return interpreter.list(interpreter.reify('mouseup'))
+}
+
+export function buildMouseMoveEvent(interpreter: Interpreter): RuntimeObject {
+  return interpreter.list(interpreter.reify('move'))
+}
+
+export function mouseImage(interpreter: Interpreter): string | undefined {
+  return interpreter.object('wollok.game.mouse').get('image')?.innerString
 }

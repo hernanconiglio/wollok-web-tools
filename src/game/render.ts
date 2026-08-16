@@ -3,7 +3,7 @@ import { Id } from 'wollok-ts'
 import Game from './game.js'
 import { GameSound } from './gameSound.js'
 import { DrawableMessage, TEXT_SIZE, TEXT_STYLE, drawMessage } from './messages.js'
-import { hexaToColor, Position } from './utils.js'
+import { hexaToColor, Position, boardCellFromPixel } from './utils.js'
 import { Howl } from 'howler'
 
 const { round, min } = Math
@@ -96,6 +96,10 @@ export function removeIfStartsWith(path: string, prefix: string): string {
 }
 
 
+function withinCanvasBounds(sketch: p5): boolean {
+  return sketch.mouseX >= 0 && sketch.mouseX < sketch.width && sketch.mouseY >= 0 && sketch.mouseY < sketch.height
+}
+
 // ══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 // GAME CYCLE
 // ══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -114,8 +118,16 @@ export function step(assets: StepAssets): void {
   const { sketch, game, sounds, currentSounds, images, audioMuted, gamePaused } = assets
 
   if (!gamePaused) {
+    if (game.mouseEnabled && withinCanvasBounds(sketch)) {
+      const { height } = game.canvasResolution
+      const { cellSize, width: boardWidth, height: boardHeight } = game.board
+      const { x, y } = boardCellFromPixel(sketch.mouseX, sketch.mouseY, height, cellSize, boardWidth, boardHeight)
+      game.reportMousePosition(x, y)
+    }
+
     window.performance.mark('update-start')
     game.flushEvents(sketch.millis())
+    
     updateSound(game, sounds, currentSounds, audioMuted)
     window.performance.mark('update-end')
     window.performance.mark('draw-start')
@@ -199,14 +211,26 @@ function render(game: Game, sketch: p5, images: Map<string, p5.Image>) {
 
 messagesToDraw.forEach(drawMessage(sketch))
 
-  if (game.mouseEnabled) drawPointer(sketch)
+  if (game.mouseEnabled) drawPointer(sketch, game, images)
 }
 
-function drawPointer(sketch: p5): void {
+function drawPointer(sketch: p5, game: Game, images: Map<string, p5.Image>): void {
+  const pointerImagePath = game.mouseImage
+  const canvasElement = (sketch as unknown as { canvas: HTMLCanvasElement }).canvas
+
+  if (!pointerImagePath) {
+    // sin imagen configurada: se ve el cursor nativo del navegador tal cual, sin dibujar nada
+    if (canvasElement) canvasElement.style.cursor = 'auto'
+    return
+  }
+
+  if (canvasElement) canvasElement.style.cursor = 'none'
+
+  const image = images.get(removeIfStartsWith(pointerImagePath, './'))
+  if (!image) return // todavía no cargó o no existe; no rompemos el render por esto
+
   sketch.push()
-  sketch.noFill()
-  sketch.stroke('red')
-  sketch.strokeWeight(2)
-  sketch.circle(sketch.mouseX, sketch.mouseY, 12)
+  sketch.imageMode(sketch.CENTER)
+  sketch.image(image, sketch.mouseX, sketch.mouseY)
   sketch.pop()
 }

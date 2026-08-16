@@ -6,7 +6,10 @@ import { GameSound } from './gameSound.js'
 import { step } from './render.js'
 import { sketch } from './sketch.js'
 import { Howl } from 'howler'
-import { Asset, BoardState, Resolution, SoundState, VisualState, boardState, buildKeyPressEvent, buildKeyReleaseEvent, canvasResolution, flushEvents, queueEvent, soundState, visualState, buildClickEvent, buildDoubleClickEvent, isMouseEnabled, updateMousePosition } from './utils.js'
+import { Asset, BoardState, Resolution, SoundState, VisualState, boardState, buildKeyPressEvent
+  , buildKeyReleaseEvent, canvasResolution, flushEvents, queueEvent, soundState, visualState
+  , buildClickEvent , buildDoubleClickEvent, isMouseEnabled, updateMousePosition, buildRightClickEvent
+  , buildMouseDownEvent, buildMouseUpEvent, buildMouseMoveEvent, mouseImage } from './utils.js'
 
 const { round } = Math
 
@@ -32,12 +35,18 @@ export interface Game {
   queueMouseClickEvent(x: number, y: number): void
   queueMouseDoubleClickEvent(x: number, y: number): void
   get mouseEnabled(): boolean
+  queueMouseRightClickEvent(x: number, y: number): void
+  queueMousePressEvent(x: number, y: number): void
+  queueMouseReleaseEvent(x: number, y: number): void
+  reportMousePosition(x: number, y: number): void
+  get mouseImage(): string | undefined
 }
 
 export class LocalGame implements Game {
   environment: Environment
   project: GameProject
   interpreter: Interpreter
+  
 
   constructor(project: GameProject) {
     this.project = project
@@ -66,6 +75,8 @@ export class LocalGame implements Game {
     return soundInstances.map(soundState)
   }
 
+  get mouseImage(): string | undefined { return mouseImage(this.interpreter) }
+
   queueKeyPressEvent(...events: string[]): void {
     queueEvent(this.interpreter, ...events.map(code => buildKeyPressEvent(this.interpreter, code)))
   }
@@ -93,6 +104,33 @@ export class LocalGame implements Game {
   }
 
   private get gameObject() { return this.interpreter.object('wollok.game.game') }
+
+  private lastMouseCell: { x: number, y: number } | null = null
+
+  queueMouseRightClickEvent(x: number, y: number): void {
+    updateMousePosition(this.interpreter, x, y)
+    queueEvent(this.interpreter, buildRightClickEvent(this.interpreter))
+  }
+
+  queueMousePressEvent(x: number, y: number): void {
+    updateMousePosition(this.interpreter, x, y)
+    queueEvent(this.interpreter, buildMouseDownEvent(this.interpreter))
+  }
+
+  queueMouseReleaseEvent(x: number, y: number): void {
+    updateMousePosition(this.interpreter, x, y)
+    queueEvent(this.interpreter, buildMouseUpEvent(this.interpreter))
+  }
+
+  reportMousePosition(x: number, y: number): void {
+    if (!this.mouseEnabled) return
+    if (this.lastMouseCell?.x === x && this.lastMouseCell?.y === y) return
+    this.lastMouseCell = { x, y }
+    updateMousePosition(this.interpreter, x, y)
+    queueEvent(this.interpreter, buildMouseMoveEvent(this.interpreter))
+  }
+
+
 }
 
 export class SocketGame implements Game {
@@ -104,6 +142,7 @@ export class SocketGame implements Game {
   soundStates: SoundState[] = []
   running = false
   mouseEnabled = false
+  mouseImage: string | undefined = undefined
 
   constructor(socket: Socket) {
     this.socket = socket
@@ -123,6 +162,8 @@ export class SocketGame implements Game {
 
     // eslint-disable-next-line no-console
     socket.on('error', data => console.log(data))
+
+    socket.on('mouseImage', (data: string | undefined) => this.mouseImage = data)
   }
 
   start(canvasParent?: HTMLElement): p5 {
@@ -159,6 +200,27 @@ export class SocketGame implements Game {
 
   step(sketch: p5, gameState: GameState): void {
     step({ ...gameState, sketch, game: this })
+  }
+
+  private lastMouseCell: { x: number, y: number } | null = null
+
+  queueMouseRightClickEvent(x: number, y: number): void {
+    this.socket.emit('mouseRightClicked', { x, y })
+  }
+
+  queueMousePressEvent(x: number, y: number): void {
+    this.socket.emit('mousePressed', { x, y })
+  }
+
+  queueMouseReleaseEvent(x: number, y: number): void {
+    this.socket.emit('mouseReleased', { x, y })
+  }
+
+  reportMousePosition(x: number, y: number): void {
+    if (!this.mouseEnabled) return
+    if (this.lastMouseCell?.x === x && this.lastMouseCell?.y === y) return
+    this.lastMouseCell = { x, y }
+    this.socket.emit('mouseMoved', { x, y })
   }
 
 }

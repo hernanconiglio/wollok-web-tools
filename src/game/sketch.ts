@@ -42,11 +42,12 @@ export const sketch = (game: Game, projectImages: MediaFile[], projectSounds: Me
   }
 
   p.setup = () => {
-    const { width, height } = game.canvasResolution
-    const renderer = p.createCanvas(width, height)
-    if (canvasParent) renderer.parent(canvasParent)
-    resizeCanvas(width, height, renderer, canvasParent)
-  }
+      const { width, height } = game.canvasResolution
+      const renderer = p.createCanvas(width, height)
+      ;(renderer as unknown as { canvas: HTMLCanvasElement }).canvas.oncontextmenu = () => false
+      if (canvasParent) renderer.parent(canvasParent)
+      resizeCanvas(width, height, renderer, canvasParent)
+    }
 
   p.draw = () => {
     if (gamePaused) return
@@ -81,8 +82,24 @@ export const sketch = (game: Game, projectImages: MediaFile[], projectSounds: Me
     return boardCellFromPixel(p.mouseX, p.mouseY, height, cellSize, boardWidth, boardHeight)
   }
 
+p.mousePressed = () => {
+    if (!gamePaused && game.mouseEnabled && withinCanvas()) {
+      const { x, y } = mouseCell()
+      game.queueMousePressEvent(x, y)
+      if (p.mouseButton === p.RIGHT) game.queueMouseRightClickEvent(x, y)
+    }
+    return false
+  }
+
+  p.mouseReleased = () => {
+    if (!gamePaused && game.mouseEnabled && withinCanvas()) {
+      const { x, y } = mouseCell()
+      game.queueMouseReleaseEvent(x, y)
+    }
+    return false
+  }
+
   p.mouseClicked = () => {
-    console.log('mouseClicked!', 'enabled:', game.mouseEnabled, 'within:', withinCanvas())
     if (!gamePaused && game.mouseEnabled && withinCanvas()) {
       const { x, y } = mouseCell()
       game.queueMouseClickEvent(x, y)

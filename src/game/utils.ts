@@ -7,9 +7,13 @@ export const DEFAULT_IMAGE = 'wko.png'
 
 const { round } = Math
 
-function invokeMethod(interpreter: Interpreter, visual: RuntimeObject, method: string) {
+function invokeOptional(interpreter: Interpreter, visual: RuntimeObject, method: string): RuntimeObject | undefined {
   const lookedUpMethod = visual.module.lookupMethod(method, 0)
   return lookedUpMethod && interpreter.invoke(lookedUpMethod, visual)!
+}
+
+function invokeMethod(interpreter: Interpreter, visual: RuntimeObject, method: string) {
+  return invokeOptional(interpreter, visual, method)?.innerString
 }
 
 export function wKeyCode(keyName: string, keyCode: number): string { //These keyCodes correspond to http://keycode.info/
@@ -140,18 +144,69 @@ export interface Resolution {
 
 export function hexaToColor(textColor?: string): string | undefined { return !textColor ? undefined : '#' + textColor }
 
-export function visualState(interpreter: Interpreter, visual: RuntimeObject): VisualState {
-  const image = invokeMethod(interpreter, visual, 'image')?.innerString
-  const text = invokeMethod(interpreter, visual, 'text')?.innerString
-  const textColor = invokeMethod(interpreter, visual, 'textColor')?.innerString
-  const textSize = invokeMethod(interpreter, visual, 'textSize')?.innerNumber
+// Walls (visuals with isWall() == true) are assumed to be STATIC: their state is reused for WALL_CACHE_TTL_MS
+// without asking the interpreter again, because reading ~100 walls every frame does not fit in a 60 fps frame.
+// A wall that changes its image, position or says something takes up to WALL_CACHE_TTL_MS to show it.
+export const WALL_CACHE_TTL_MS = 500
+
+const wallCache = new Map<Id, { state: VisualState, expiresAt: number }>()
+let nextWallCacheSweep = 0
+
+export function clearWallCache(): void {
+  wallCache.clear()
+  nextWallCacheSweep = 0
+}
+
+function sweepWallCache(now: number) {
+  if (now < nextWallCacheSweep) return
+  // Drops the walls that are no longer visuals (nobody asks for them, so they are never refreshed)
+  for (const [id, { expiresAt }] of wallCache) if (expiresAt <= now) wallCache.delete(id)
+  nextWallCacheSweep = now + WALL_CACHE_TTL_MS
+}
+
+export function visualState(interpreter: Interpreter, visual: RuntimeObject, now: number = Date.now()): VisualState {
+  sweepWallCache(now)
+  const cachedWall = wallCache.get(visual.id)
+  if (cachedWall && cachedWall.expiresAt > now) return cachedWall.state
+
+  const image = invokeMethod(interpreter, visual, 'image')
+  const text = invokeMethod(interpreter, visual, 'text')
+  const textColor = invokeMethod(interpreter, visual, 'textColor')
+  const textSize = invokeOptional(interpreter, visual, 'textSize')?.innerNumber
   const position = interpreter.send('position', visual)!
   const roundedPosition = interpreter.send('round', position)!
   const x = roundedPosition.get('x')!.innerNumber!
   const y = roundedPosition.get('y')!.innerNumber!
   const message = visual.get('message')?.innerString
   const messageTime = visual.get('messageTime')?.innerNumber
-  return { image, position: { x, y }, text, textColor, textSize, message, messageTime }
+  const state: VisualState = { image, position: { x, y }, text, textColor, textSize, message, messageTime }
+
+  // Optional first-person view: the new keys are only added when the visual defines the methods,
+  // so 2D games get exactly the same VisualState as before.
+  const isWall = invokeOptional(interpreter, visual, 'isWall')
+  if (isWall) {
+    state.isWall = isWall.innerBoolean
+    if (state.isWall) {
+      wallCache.set(visual.id, { state, expiresAt: now + WALL_CACHE_TTL_MS })
+      return state
+    }
+  }
+
+  const cameraAngle = invokeOptional(interpreter, visual, 'cameraAngle')
+  if (cameraAngle) {
+    state.cameraAngle = cameraAngle.innerNumber
+    // The camera moves continuously: its exact position, through x()/y() (a position may not have fields)
+    state.exactPosition = {
+      x: interpreter.send('x', position)!.innerNumber!,
+      y: interpreter.send('y', position)!.innerNumber!,
+    }
+    const ceilingColor = invokeMethod(interpreter, visual, 'ceilingColor')
+    const floorColor = invokeMethod(interpreter, visual, 'floorColor')
+    if (ceilingColor !== undefined) state.ceilingColor = ceilingColor
+    if (floorColor !== undefined) state.floorColor = floorColor
+  }
+
+  return state
 }
 
 export function flushEvents(interpreter: Interpreter, ms: number): void {

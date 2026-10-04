@@ -4,6 +4,7 @@ import { Id } from 'wollok-ts'
 import Game from './game.js'
 import { GameSound } from './gameSound.js'
 import { DrawableMessage, TEXT_SIZE, TEXT_STYLE, drawMessage, newMessage } from './messages.js'
+import { render3d } from './render3d.js'
 import { BoardState, DEFAULT_IMAGE, Position, hexaToColor, positionToPixels } from './utils.js'
 
 const { round, min } = Math
@@ -184,11 +185,14 @@ export function updateSound(game: Game, sounds: Map<string, Howl>, currentSounds
 }
 
 function render(game: Game, sketch: p5, images: Map<string, p5.Image>) {
+  const visuals = game.visuals
+  if (render3d(sketch, game.board, visuals, images)) return
+
   drawBackground(sketch, game.board, images)
 
   const messagesToDraw: DrawableMessage[] = []
 
-  for (const visual of game.visuals) {
+  for (const visual of visuals) {
     const { image, position, message, messageTime, text, textColor, textSize } = visual
     const { cellSize } = game.board
     const { x, y } = positionToPixels(position, sketch.height, cellSize)

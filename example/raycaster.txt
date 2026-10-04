@@ -9,7 +9,8 @@
  *   - De la cámara, el renderer usa además: image() (arma en pantalla), text() (HUD),
  *     el mensaje de game.say(), ceilingColor() y floorColor().
  *
- * Controles: W/S avanzar/retroceder, A/D desplazarse, flechas izq/der girar, ESPACIO disparar.
+ * Controles: W/S avanzar/retroceder, A/D desplazarse, flechas izq/der o mouse girar,
+ * ESPACIO o click izquierdo disparar (click en el juego para capturar el mouse, ESC para soltarlo).
  */
 import wollok.game.*
 
@@ -151,6 +152,9 @@ object jugador {
   const cooldown = 380        // ms entre disparos
   const alcance = 9
 
+  var giroMouse = 0
+  const sensibilidad = 0.12     // grados por píxel
+
   // --- contrato con el renderer 3D ---
   method position() = game.at(x, y)
   method cameraAngle() = angulo
@@ -178,6 +182,10 @@ object jugador {
     if (tecla == "d") { derecha = valor }
     if (tecla == "izq") { giroIzquierda = valor }
     if (tecla == "der") { giroDerecha = valor }
+  }
+
+  method acumularGiroMouse(dx) {
+    giroMouse = giroMouse - dx * sensibilidad     // mouse a la derecha = giro horario
   }
 
   method girar(delta) {
@@ -214,6 +222,10 @@ object jugador {
       const giro = velocidadGiro * dt / 1000
       if (giroIzquierda and not giroDerecha) { self.girar(giro) }
       if (giroDerecha and not giroIzquierda) { self.girar(-giro) }
+      if (giroMouse != 0) {
+        self.girar(giroMouse)
+        giroMouse = 0
+      }
       // "derecha" de la cámara = (sin a, -cos a)
       if (adelante) { self.mover(dirX, dirY, paso) }
       if (atras) { self.mover(-dirX, -dirY, paso) }
@@ -363,6 +375,9 @@ program raycaster {
   keyboard.right().onPressDo { jugador.presionar("der", true) }
   keyboard.right().onReleaseDo { jugador.presionar("der", false) }
   keyboard.space().onPressDo { jugador.disparar() }
+
+  io.addEventHandler("mouselook", { dx => jugador.acumularGiroMouse(dx) })
+  game.onClickDo({ posicion => jugador.disparar() })
 
   game.onTick(10, "camara", { jugador.actualizar(game.currentTime()) })
   game.onTick(125, "soldados", { soldados.pensarSiguiente() })

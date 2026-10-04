@@ -100,6 +100,13 @@ export function mouseImage(interpreter: Interpreter): string | undefined {
   return mouseObject(interpreter)?.get('image')?.innerString
 }
 
+export function buildMouseLookEvent(interpreter: Interpreter, dx: number): RuntimeObject[] {
+  return [
+    interpreter.reify('mouselook'),
+    interpreter.reify(dx),
+  ]
+}
+
 export function wPosition(interpreter: Interpreter, { x, y }: Position): RuntimeObject {
   return interpreter.send('at', interpreter.object('wollok.game.game'), interpreter.reify(x), interpreter.reify(y))!
 }

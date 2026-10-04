@@ -6,7 +6,7 @@ import { GameSound } from './gameSound.js'
 import { step } from './render.js'
 import { sketch } from './sketch.js'
 import { Howl } from 'howler'
-import { Asset, BoardState, MouseEventName, Position, Resolution, SoundState, VisualState, boardState, buildKeyPressEvent, buildKeyReleaseEvent, buildMouseEvent, canvasResolution, flushEvents, mouseImage, queueEvent, soundState, updateMousePosition, visualState } from './utils.js'
+import { Asset, BoardState, MouseEventName, Position, Resolution, SoundState, VisualState, boardState, buildKeyPressEvent, buildKeyReleaseEvent, buildMouseEvent, buildMouseLookEvent, canvasResolution, flushEvents, mouseImage, queueEvent, soundState, updateMousePosition, visualState } from './utils.js'
 
 const { round } = Math
 
@@ -31,6 +31,7 @@ export interface Game {
   queueDoubleClickedEvent(position: Position): void
   queueMouseEvent(event: MouseEventName, position: Position): void
   get mouseImage(): string | undefined
+  queueMouseLookEvent(dx: number): void
   flushEvents(ms: number): void
   step(sketch: p5, gameState: GameState): void
 }
@@ -89,6 +90,10 @@ export class LocalGame implements Game {
   }
 
   get mouseImage(): string | undefined { return mouseImage(this.interpreter) }
+
+  queueMouseLookEvent(dx: number): void {
+    queueEvent(this.interpreter, buildMouseLookEvent(this.interpreter, dx))
+  }
 
   flushEvents(ms: number): void{
     flushEvents(this.interpreter, ms)
@@ -171,6 +176,10 @@ export class SocketGame implements Game {
 
   queueMouseEvent(event: MouseEventName, position: Position): void {
     this.socket.emit('mouseEvent', { event, position })
+  }
+
+  queueMouseLookEvent(_dx: number): void {
+    // Do nothing: the first-person (3D) view is only supported by LocalGame
   }
 
   flushEvents(_ms: number): void {

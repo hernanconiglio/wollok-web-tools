@@ -3,7 +3,9 @@ import { Id } from 'wollok-ts'
 import Game from './game.js'
 import { MediaFile } from './gameProject.js'
 import { GameSound } from './gameSound.js'
+import { createMouseLookAccumulator } from './mouseLook.js'
 import { resizeCanvas } from './render.js'
+import { hasPointerLock, isView3DActive } from './render3d.js'
 import { MouseButtonName, Position, pixelsToPosition, wKeyCode } from './utils.js'
 import { Howl } from 'howler'
 import BASE64_IMAGES from './images'
@@ -19,6 +21,21 @@ export const sketch = (game: Game, projectImages: MediaFile[], projectSounds: Me
   const gamePaused = false
   const audioMuted = false
   let lastMousePosition: Position | undefined
+
+  // Mouse look (first-person view only): clicking the canvas captures the mouse (Pointer Lock)
+  // and its horizontal movement is sent to Wollok once per frame as a 'mouselook' event.
+  const mouseLook = createMouseLookAccumulator()
+  let canvas: HTMLCanvasElement | undefined
+
+  const onCanvasClick = () => {
+    if (canvas && isView3DActive(p) && !hasPointerLock(p))
+      // Chrome rejects it when it comes too soon after ESC: the next click tries again
+      Promise.resolve(canvas.requestPointerLock()).catch(() => {})
+  }
+
+  const onMouseMove = (event: MouseEvent) => {
+    if (hasPointerLock(p)) mouseLook.add(event.movementX)
+  }
 
   p.preload = () => {
     BASE64_IMAGES.forEach((base64Data, path) =>
@@ -49,14 +66,23 @@ export const sketch = (game: Game, projectImages: MediaFile[], projectSounds: Me
     renderer.elt.addEventListener('contextmenu', (event: Event) => event.preventDefault())
     if (canvasParent) renderer.parent(canvasParent)
     resizeCanvas(width, height, renderer, canvasParent)
+
+    canvas = renderer.elt as HTMLCanvasElement
+    canvas.addEventListener('click', onCanvasClick)
+    document.addEventListener('mousemove', onMouseMove)
   }
 
   p.draw = () => {
     if (gamePaused) return
     if (!game.running) { stop = true }
     else {
-      queueMouseMove()
+      const dx = mouseLook.take()
+      if (dx !== 0) game.queueMouseLookEvent(dx)
+      // With the pointer captured (3D view) mouseX/mouseY are frozen: no cell moves
+      if (!hasPointerLock(p)) queueMouseMove()
       game.step(p, { images, sounds, currentSounds, audioMuted, gamePaused })
+      // The pointer is only captured in 3D: give it back if the game went back to 2D
+      if (hasPointerLock(p) && !isView3DActive(p)) document.exitPointerLock()
     }
   }
 
@@ -132,6 +158,9 @@ export const sketch = (game: Game, projectImages: MediaFile[], projectSounds: Me
   }
 
   p.remove = () => {
+    canvas?.removeEventListener('click', onCanvasClick)
+    document.removeEventListener('mousemove', onMouseMove)
+    if (canvas && hasPointerLock(p)) document.exitPointerLock()
     baseRemove.call(p)
     sounds.forEach( sound => sound.unload())
   }

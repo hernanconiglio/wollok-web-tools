@@ -25,8 +25,20 @@ const WEAPON_HEIGHT = 0.45
 const HUD_TEXT_SIZE = 18
 const HUD_MARGIN = 10
 
-const sketchesWithoutSmoothing = new WeakSet<p5>()
+const POINTER_LOCK_HINT = 'Click para capturar el mouse (ESC para soltarlo)'
+
+// Sketches whose last frame was drawn in 3D (they also have smoothing disabled)
+const sketchesIn3D = new WeakSet<p5>()
 let multipleCamerasWarned = false
+
+/** Whether the last frame of this sketch was drawn in first person. Updated on every frame. */
+export function isView3DActive(sketch: p5): boolean {
+  return sketchesIn3D.has(sketch)
+}
+
+export function hasPointerLock(sketch: p5): boolean {
+  return document.pointerLockElement === sketch.drawingContext.canvas
+}
 
 /**
  * Draws the first-person view if a visual defines cameraAngle().
@@ -35,15 +47,15 @@ let multipleCamerasWarned = false
 export function render3d(sketch: p5, board: BoardState, visuals: VisualState[], images: Map<string, p5.Image>): boolean {
   const camera = findCamera(visuals)
   if (!camera) {
-    if (sketchesWithoutSmoothing.delete(sketch)) sketch.smooth()
+    if (sketchesIn3D.delete(sketch)) sketch.smooth()
     return false
   }
 
   window.performance.mark('raycast-start')
 
-  if (!sketchesWithoutSmoothing.has(sketch)) {
+  if (!sketchesIn3D.has(sketch)) {
     sketch.noSmooth()
-    sketchesWithoutSmoothing.add(sketch)
+    sketchesIn3D.add(sketch)
   }
   warnIfMultipleCameras(visuals, camera)
 
@@ -66,6 +78,7 @@ export function render3d(sketch: p5, board: BoardState, visuals: VisualState[], 
   sprites.forEach(sprite => drawSprite(sketch, sprite, images))
   drawWeapon(sketch, camera, images)
   drawHud(sketch, camera)
+  if (!hasPointerLock(sketch)) drawPointerLockHint(sketch)
   if (SHOW_MINIMAP) drawMinimap(sketch, wallMap, visuals, camera, view.x, view.y, view.angleDeg)
 
   window.performance.mark('raycast-end')
@@ -180,6 +193,15 @@ function drawHud(sketch: p5, camera: VisualState) {
       position: { x: sketch.width / 2, y: 2 * HUD_MARGIN + HUD_TEXT_SIZE / 2 },
     })
   }
+}
+
+function drawPointerLockHint(sketch: p5) {
+  // Centered, one line above the HUD so they do not overlap
+  const y = sketch.height - 3 * HUD_MARGIN - HUD_TEXT_SIZE * 1.5
+  sketch.noStroke()
+  sketch.fill(0, 160)
+  sketch.rect(0, y - HUD_TEXT_SIZE, sketch.width, 2 * HUD_TEXT_SIZE)
+  write(sketch, { text: POINTER_LOCK_HINT, color: 'white', size: HUD_TEXT_SIZE * 0.8, position: { x: sketch.width / 2, y } })
 }
 
 function drawMinimap(sketch: p5, wallMap: WallMap, visuals: VisualState[], camera: VisualState, x: number, y: number, angleDeg: number) {

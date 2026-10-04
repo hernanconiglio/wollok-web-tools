@@ -1,0 +1,371 @@
+/*
+ * Demo para el modo 3D (raycasting) de Wollok Game.
+ *
+ * Convenciones que el renderer 3D espera (todas opcionales, estilo image()/text()):
+ *   - El visual que define cameraAngle() es la CÁMARA (ángulo en grados:
+ *     0 = este (+x), 90 = norte (+y), antihorario). Su position puede tener decimales.
+ *   - Los visuales que definen isWall() == true son PAREDES (se texturizan con image()).
+ *   - El resto de los visuales con image() se dibujan como sprites.
+ *   - De la cámara, el renderer usa además: image() (arma en pantalla), text() (HUD),
+ *     el mensaje de game.say(), ceilingColor() y floorColor().
+ *
+ * Controles: W/S avanzar/retroceder, A/D desplazarse, flechas izq/der girar, ESPACIO disparar.
+ */
+import wollok.game.*
+
+// ---------------------------------------------------------------------------
+// Trigonometría: Wollok no tiene sin/cos. Serie de Taylor con reducción a [-90°, 90°]
+// (error < 1e-7), más que suficiente para mover una cámara.
+// ---------------------------------------------------------------------------
+object trigo {
+  const pi = 3.14159265358979
+
+  method normalizar(grados) {
+    var g = grados % 360
+    if (g > 180) { g = g - 360 }
+    if (g < -180) { g = g + 360 }
+    return g
+  }
+
+  method sin(grados) {
+    var g = self.normalizar(grados)
+    if (g > 90) { g = 180 - g }
+    if (g < -90) { g = -180 - g }
+    const x = g * pi / 180
+    const x2 = x * x
+    return x * (1 - x2 / 6 * (1 - x2 / 20 * (1 - x2 / 42 * (1 - x2 / 72 * (1 - x2 / 110)))))
+  }
+
+  method cos(grados) = self.sin(grados + 90)
+}
+
+// ---------------------------------------------------------------------------
+// Paredes y laberinto
+// ---------------------------------------------------------------------------
+class Pared {
+  const property position
+  const property image
+  method isWall() = true
+}
+
+object mapa {
+  // La fila 0 del texto es el norte (arriba). '#','B' = pared, 'P' = jugador, 'E' = enemigo
+  const filas = [
+    "BBBBBBBBBBBBBBBB",
+    "BP.....#.....E.B",
+    "B.####.#.###.#.B",
+    "B.#....#...#.#.B",
+    "B.#.####.#.#.#.B",
+    "B...#..E.#...#.B",
+    "B##.#.####.###.B",
+    "B..........#...B",
+    "B.########.#.#.B",
+    "B.#E.....#.#.#.B",
+    "B.....##.....E.B",
+    "BBBBBBBBBBBBBBBB"
+  ]
+
+  method ancho() = filas.first().length()
+  method alto() = filas.size()
+
+  method caracter(columna, fila) = filas.get(fila).charAt(columna)
+
+  // y crece hacia arriba en Wollok, la fila 0 del texto es la de más arriba
+  method yDeFila(fila) = self.alto() - 1 - fila
+}
+
+object laberinto {
+  // Grilla plana (fila por fila, la fila 0 es el norte): acceso O(1) con List.get.
+  // (Un Dictionary con containsKey recorre las claves una por una: 100x más lento.)
+  const solidos = []
+  const visuales = []
+  const ancho = mapa.ancho()
+  const alto = mapa.alto()
+
+  method agregarPared(cx, cy, textura) {
+    visuales.add(new Pared(position = game.at(cx, cy), image = textura))
+  }
+
+  method construir() {
+    (0..(alto - 1)).forEach { fila =>
+      (0..(ancho - 1)).forEach { col =>
+        const c = mapa.caracter(col, fila)
+        const y = mapa.yDeFila(fila)
+        solidos.add(c == "#" or c == "B")
+        if (c == "#") { self.agregarPared(col, y, "paredPiedra.png") }
+        if (c == "B") { self.agregarPared(col, y, "paredAzul.png") }
+        if (c == "P") { jugador.colocarEn(col, y) }
+        if (c == "E") { soldados.agregarEn(col, y) }
+      }
+    }
+  }
+
+  method dibujar() {
+    visuales.forEach { p => game.addVisual(p) }
+  }
+
+  // Misma convención de celdas que game.onSameCell / getObjectsIn: la celda i cubre [i-0.5, i+0.5)
+  method esMuroEn(px, py) {
+    const cx = px.round()
+    const cy = py.round()
+    if (cx < 0 or cy < 0 or cx >= ancho or cy >= alto) { return true }
+    return solidos.get((alto - 1 - cy) * ancho + cx)
+  }
+
+  // ¿hay línea de visión libre entre dos puntos? Muestrea cada 0.5 celdas (las paredes miden 1,
+  // así que no se "salta" ninguna) para que sea barato: cada consulta al intérprete cuesta.
+  method lineaLibre(x0, y0, x1, y1) {
+    const dx = x1 - x0
+    const dy = y1 - y0
+    const distancia = (dx * dx + dy * dy).squareRoot()
+    const pasos = (distancia / 0.5).truncate(0)
+    if (pasos < 2) { return true }
+    return not (1..(pasos - 1)).any { k => self.esMuroEn(x0 + dx * k * 0.5 / distancia, y0 + dy * k * 0.5 / distancia) }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Jugador = cámara
+// ---------------------------------------------------------------------------
+object jugador {
+  var x = 1
+  var y = 1
+  var angulo = 90
+  var dirX = 0       // (cos, sin) del ángulo: se recalculan solo cuando se gira
+  var dirY = 1
+  var vida = 100
+  var disparando = false
+  var ultimoDisparo = -1000
+  var ultimaMarca = null
+
+  var adelante = false
+  var atras = false
+  var izquierda = false
+  var derecha = false
+  var giroIzquierda = false
+  var giroDerecha = false
+
+  const velocidad = 3.0       // celdas por segundo
+  const velocidadGiro = 140.0 // grados por segundo
+  const radio = 0.22          // "grosor" del jugador para las colisiones
+  const cooldown = 380        // ms entre disparos
+  const alcance = 9
+
+  // --- contrato con el renderer 3D ---
+  method position() = game.at(x, y)
+  method cameraAngle() = angulo
+  method image() = if (disparando) "armaFuego.png" else "arma.png"
+  method text() = if (self.estaVivo()) "Vida: " + vida.roundUp(0) + "    Enemigos: " + soldados.vivos() else "GAME OVER"
+  method textColor() = "FFE066"
+  method ceilingColor() = "2c2c34"
+  method floorColor() = "5a5650"
+
+  method colocarEn(cx, cy) {
+    x = cx
+    y = cy
+  }
+
+  method x() = x
+  method y() = y
+  method angulo() = angulo
+  method estaVivo() = vida > 0
+  method vida() = vida
+
+  method presionar(tecla, valor) {
+    if (tecla == "w") { adelante = valor }
+    if (tecla == "s") { atras = valor }
+    if (tecla == "a") { izquierda = valor }
+    if (tecla == "d") { derecha = valor }
+    if (tecla == "izq") { giroIzquierda = valor }
+    if (tecla == "der") { giroDerecha = valor }
+  }
+
+  method girar(delta) {
+    angulo = trigo.normalizar(angulo + delta)
+    dirX = trigo.cos(angulo)
+    dirY = trigo.sin(angulo)
+  }
+
+  // Cada eje se mueve por separado (así se "desliza" contra las paredes) y se prueban
+  // solo los dos puntos del borde delantero del jugador.
+  method moverEjeX(delta) {
+    const nx = x + delta
+    const borde = nx + (if (delta > 0) radio else -radio)
+    if (not laberinto.esMuroEn(borde, y - radio) and not laberinto.esMuroEn(borde, y + radio) and not soldados.bloquea(nx, y)) { x = nx }
+  }
+
+  method moverEjeY(delta) {
+    const ny = y + delta
+    const borde = ny + (if (delta > 0) radio else -radio)
+    if (not laberinto.esMuroEn(x - radio, borde) and not laberinto.esMuroEn(x + radio, borde) and not soldados.bloquea(x, ny)) { y = ny }
+  }
+
+  method mover(vx, vy, paso) {
+    self.moverEjeX(vx * paso)
+    self.moverEjeY(vy * paso)
+  }
+
+  // Se llama desde un onTick. Usa el tiempo transcurrido, así la velocidad no depende de los fps.
+  method actualizar(ahora) {
+    const dt = if (ultimaMarca == null) 0 else (ahora - ultimaMarca).min(100)
+    ultimaMarca = ahora
+    if (self.estaVivo() and dt > 0) {
+      const paso = velocidad * dt / 1000
+      const giro = velocidadGiro * dt / 1000
+      if (giroIzquierda and not giroDerecha) { self.girar(giro) }
+      if (giroDerecha and not giroIzquierda) { self.girar(-giro) }
+      // "derecha" de la cámara = (sin a, -cos a)
+      if (adelante) { self.mover(dirX, dirY, paso) }
+      if (atras) { self.mover(-dirX, -dirY, paso) }
+      if (derecha) { self.mover(dirY, -dirX, paso) }
+      if (izquierda) { self.mover(-dirY, dirX, paso) }
+    }
+  }
+
+  method disparar() {
+    const ahora = game.currentTime()
+    if (self.estaVivo() and ahora - ultimoDisparo >= cooldown) {
+      ultimoDisparo = ahora
+      disparando = true
+      game.sound("disparo.wav").play()
+      game.schedule(110, { disparando = false })
+      self.trazarDisparo()
+    }
+  }
+
+  // Disparo "hitscan" geométrico: de los soldados alineados con el rayo, le pega al más cercano
+  // al que se le tenga línea de visión (sin pared en el medio).
+  method trazarDisparo() {
+    const impactado = soldados.enLineaDeFuego(x, y, dirX, dirY, alcance)
+      .findOrDefault({ s => laberinto.lineaLibre(x, y, s.position().x(), s.position().y()) }, null)
+    if (impactado != null) { impactado.recibirDisparo() }
+  }
+
+  method recibirDanio(cantidad) {
+    if (self.estaVivo()) {
+      vida = (vida - cantidad).max(0)
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Soldados
+// ---------------------------------------------------------------------------
+class Soldado {
+  var property position
+  var vida = 2
+  var sentido = 1
+  var tieneVista = false
+
+  method estaVivo() = vida > 0
+
+  method image() = if (self.estaVivo()) "soldado.png" else "soldadoCaido.png"
+
+  method distanciaA(px, py) {
+    const dx = position.x() - px
+    const dy = position.y() - py
+    return (dx * dx + dy * dy).squareRoot()
+  }
+
+  // ¿el rayo que sale de (ox,oy) con dirección unitaria (dx,dy) pasa a menos de 0.4 de este soldado?
+  method alineadoCon(ox, oy, dx, dy, alcance) {
+    const vx = position.x() - ox
+    const vy = position.y() - oy
+    const adelante = vx * dx + vy * dy
+    return adelante > 0 and adelante < alcance and (vx * dy - vy * dx).abs() < 0.4
+  }
+
+  method recibirDisparo() {
+    if (self.estaVivo()) {
+      vida -= 1
+    }
+  }
+
+  // Se llama desde un onTick lento: si ve al jugador se queda y dispara, si no patrulla.
+  method pensar() {
+    if (self.estaVivo() and jugador.estaVivo()) {
+      const cerca = self.distanciaA(jugador.x(), jugador.y()) < 7
+      tieneVista = cerca and laberinto.lineaLibre(position.x(), position.y(), jugador.x(), jugador.y())
+      if (tieneVista) {
+        if (0.randomUpTo(1) < 0.45) {
+          jugador.recibirDanio(8)
+          game.sound("disparo.wav").play()
+        }
+      } else {
+        self.patrullar()
+      }
+    }
+  }
+
+  method patrullar() {
+    const nueva = game.at(position.x() + sentido, position.y())
+    if (laberinto.esMuroEn(nueva.x(), nueva.y()) or soldados.hayOtroEn(self, nueva)) {
+      sentido = sentido * -1
+    } else {
+      position = nueva
+    }
+  }
+}
+
+object soldados {
+  const lista = []
+  var turno = 0
+
+  method agregarEn(cx, cy) {
+    lista.add(new Soldado(position = game.at(cx, cy)))
+  }
+
+  method dibujar() {
+    lista.forEach { s => game.addVisual(s) }
+  }
+
+  method vivos() = lista.count { s => s.estaVivo() }
+
+  // Piensa UN soldado por llamada (rotando): reparte el costo entre ticks en vez de hacer un pico.
+  method pensarSiguiente() {
+    lista.get(turno).pensar()
+    turno = (turno + 1) % lista.size()
+  }
+
+  method enLineaDeFuego(ox, oy, dx, dy, alcance) =
+    lista.filter { s => s.estaVivo() and s.alineadoCon(ox, oy, dx, dy, alcance) }
+      .sortedBy { a, b => a.distanciaA(ox, oy) < b.distanciaA(ox, oy) }
+
+  method bloquea(px, py) = lista.any { s => s.estaVivo() and s.distanciaA(px, py) < 0.55 }
+
+  method hayOtroEn(soldado, posicion) = lista.any { s => s != soldado and s.position() == posicion }
+}
+
+// ---------------------------------------------------------------------------
+// Programa
+// ---------------------------------------------------------------------------
+program raycaster {
+  game.title("Comando Wollok 3D")
+  game.cellSize(40)
+  game.width(mapa.ancho())
+  game.height(mapa.alto())
+
+  laberinto.construir()
+  laberinto.dibujar()
+  soldados.dibujar()
+  game.addVisual(jugador)
+
+  keyboard.w().onPressDo { jugador.presionar("w", true) }
+  keyboard.w().onReleaseDo { jugador.presionar("w", false) }
+  keyboard.s().onPressDo { jugador.presionar("s", true) }
+  keyboard.s().onReleaseDo { jugador.presionar("s", false) }
+  keyboard.a().onPressDo { jugador.presionar("a", true) }
+  keyboard.a().onReleaseDo { jugador.presionar("a", false) }
+  keyboard.d().onPressDo { jugador.presionar("d", true) }
+  keyboard.d().onReleaseDo { jugador.presionar("d", false) }
+  keyboard.left().onPressDo { jugador.presionar("izq", true) }
+  keyboard.left().onReleaseDo { jugador.presionar("izq", false) }
+  keyboard.right().onPressDo { jugador.presionar("der", true) }
+  keyboard.right().onReleaseDo { jugador.presionar("der", false) }
+  keyboard.space().onPressDo { jugador.disparar() }
+
+  game.onTick(10, "camara", { jugador.actualizar(game.currentTime()) })
+  game.onTick(125, "soldados", { soldados.pensarSiguiente() })
+
+  game.start()
+}

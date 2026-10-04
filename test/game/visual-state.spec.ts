@@ -1,9 +1,9 @@
 import { should } from 'chai'
 import { readFileSync } from 'fs'
-import { Interpreter, RuntimeObject, WRENatives, buildEnvironment, interpret } from 'wollok-ts'
-import { getProgramIn } from '../../src/game/gameProject.js'
+import { Interpreter, RuntimeObject } from 'wollok-ts'
 import { findCamera } from '../../src/game/raycaster.js'
 import { VisualState, WALL_CACHE_TTL_MS, clearWallCache, visualState } from '../../src/game/utils.js'
+import { SLOW_TEST_TIMEOUT, runProgram } from './wollokProgram.js'
 
 should()
 
@@ -29,14 +29,9 @@ function visualsOf(interpreter: Interpreter): RuntimeObject[] {
   return interpreter.object('wollok.game.game').get('visuals')?.innerCollection ?? []
 }
 
-function run(name: string, content: string): Interpreter {
-  const environment = buildEnvironment([{ name: `${name}.wlk`, content }])
-  const interpreter = interpret(environment, WRENatives)
-  interpreter.exec(getProgramIn(name, environment))
-  return interpreter
-}
 
-describe('visualState', () => {
+describe('visualState', function () {
+  this.timeout(SLOW_TEST_TIMEOUT)
 
   beforeEach(clearWallCache)
 
@@ -69,7 +64,7 @@ describe('visualState', () => {
     `
 
     it('produce exactly the same VisualState as before', () => {
-      const interpreter = run('juego', GAME_2D)
+      const interpreter = runProgram('juego', GAME_2D)
       const visuals = visualsOf(interpreter)
       visuals.should.have.length(4)
       visuals.forEach(visual =>
@@ -78,7 +73,7 @@ describe('visualState', () => {
     })
 
     it('are never cached', () => {
-      const interpreter = run('juego', GAME_2D)
+      const interpreter = runProgram('juego', GAME_2D)
       const [pepita] = visualsOf(interpreter)
       const first = visualState(interpreter, pepita, 1000)
       interpreter.send('position', pepita, interpreter.send('at', interpreter.object('wollok.game.game'), interpreter.reify(5), interpreter.reify(5))!)
@@ -87,7 +82,7 @@ describe('visualState', () => {
     })
 
     it('have no camera', () => {
-      const interpreter = run('juego', GAME_2D)
+      const interpreter = runProgram('juego', GAME_2D)
       const states = visualsOf(interpreter).map(visual => visualState(interpreter, visual))
       ;(findCamera(states) === undefined).should.equal(true)
     })
@@ -99,7 +94,7 @@ describe('visualState', () => {
     let states: VisualState[]
 
     beforeEach(() => {
-      interpreter = run('raycaster', source)
+      interpreter = runProgram('raycaster', source)
       states = visualsOf(interpreter).map(visual => visualState(interpreter, visual))
     })
 

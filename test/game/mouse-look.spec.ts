@@ -1,20 +1,14 @@
 import { should } from 'chai'
 import { readFileSync } from 'fs'
-import { Interpreter, WRENatives, buildEnvironment, interpret } from 'wollok-ts'
-import { getProgramIn } from '../../src/game/gameProject.js'
+import { Interpreter } from 'wollok-ts'
 import { MOUSE_LOOK_LIMIT, createMouseLookAccumulator } from '../../src/game/mouseLook.js'
 import { buildMouseClickedEvent, buildMouseLookEvent, flushEvents, queueEvent, visualState } from '../../src/game/utils.js'
+import { SLOW_TEST_TIMEOUT, runProgram } from './wollokProgram.js'
 
 should()
 
-function run(name: string, content: string): Interpreter {
-  const environment = buildEnvironment([{ name: `${name}.wlk`, content }])
-  const interpreter = interpret(environment, WRENatives)
-  interpreter.exec(getProgramIn(name, environment))
-  return interpreter
-}
-
-describe('mouse look', () => {
+describe('mouse look', function () {
+  this.timeout(SLOW_TEST_TIMEOUT)
 
   describe('accumulator', () => {
     it('adds the deltas between takes', () => {
@@ -47,7 +41,7 @@ describe('mouse look', () => {
   })
 
   it('builds a mouse look event with the horizontal movement', () => {
-    const interpreter = run('vacio', 'program vacio {}')
+    const interpreter = runProgram('vacio', 'program vacio {}')
     const [name, dx] = buildMouseLookEvent(interpreter, 50)
     name.innerString!.should.equal('mouselook')
     dx.innerNumber!.should.equal(50)
@@ -61,7 +55,7 @@ describe('mouse look', () => {
     const cameraAngle = () => visualState(interpreter, jugador()).cameraAngle!
 
     beforeEach(() => {
-      interpreter = run('raycaster', source)
+      interpreter = runProgram('raycaster', source)
       // The camera only turns inside its onTick, which needs some elapsed time
       flushEvents(interpreter, 100)
     })
@@ -82,7 +76,7 @@ describe('mouse look', () => {
   })
 
   it('2D games ignore mouselook events', () => {
-    const interpreter = run('juego', `
+    const interpreter = runProgram('juego', `
       import wollok.game.*
       object pepita {
         var property position = game.at(2, 3)

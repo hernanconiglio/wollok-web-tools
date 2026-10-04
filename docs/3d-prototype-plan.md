@@ -281,7 +281,7 @@ Archivos: `src/game/raycaster.ts` (núcleo puro), `src/game/render3d.ts` (adapta
   desaparece en el acto (deja de estar en `game.visuals`). La caché aplica también al CLI si se compila contra esta
   versión (solo afecta a juegos que definen `isWall()`).
 - Sprites en posición redondeada (saltan de celda en celda). Sin niebla sobre sprites (requeriría `tint()`).
-- El mouse no tiene sentido en 3D: los clics se siguen encolando con la posición 2D.
+- Los clics se siguen encolando con la posición 2D (sin sentido en 3D); el demo los usa solo para disparar.
 - Solo LocalGame fue probado.
 
 ### Mediciones (Chrome headless, demo de 109 visuales, canvas 640x480, promedios por frame)
@@ -296,3 +296,20 @@ Archivos: `src/game/raycaster.ts` (núcleo puro), `src/game/render3d.ts` (adapta
 | 3D caminando (colisiones en Wollok) | 8.1 ms | 3.5 ms | 1.8 / 0.1 ms |
 
 En todos los casos ~60 fps. El cuello de botella restante es la lógica de juego en Wollok (`flushEvents`).
+
+## Mouse look (Pointer Lock)
+
+- `render3d.ts` expone `isView3DActive(sketch)` (se actualiza en cada frame) y `hasPointerLock(sketch)`.
+- `sketch.ts`: en `setup` registra un `click` en el canvas (pide el lock solo si el 3D está activo y no hay lock)
+  y un `mousemove` en `document` (acumula `movementX` solo con el lock). En `draw`, antes de `game.step`, encola
+  un único `['mouselook', dx]` por frame si hubo movimiento; después del step, si el juego volvió a 2D con el lock
+  tomado, lo suelta. `remove` quita los listeners y suelta el lock.
+- `mouseLook.ts`: acumulador puro, recorta cada `take()` a ±200 px.
+- `Game.queueMouseLookEvent(dx)`: LocalGame encola en Wollok; SocketGame no hace nada (3D solo LocalGame).
+- El demo gira 0.12°/px (mouse a la derecha = giro horario) y dispara con `game.onClickDo`.
+
+Limitaciones:
+- El click que captura el mouse también dispara (todo click encola `mouseclick`, como en 2D).
+- El recorte a ±200 px no filtra un salto menor a 200: en Chrome sobre X11, con input sintético, el primer
+  `movementX` después del lock llegó a -194 (Chrome lleva el puntero al centro de la ventana al capturarlo).
+  No se probó con un mouse físico; si el salto aparece, conviene descartar el primer evento después de cada lock.

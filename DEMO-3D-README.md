@@ -18,7 +18,12 @@ de 40px, un "tablero" de paredes y soldados). Eso también sirve de referencia v
 
 ## Controles
 
-W/S avanzar/retroceder · A/D desplazarse lateral · flechas izq/der girar · ESPACIO disparar.
+W/S avanzar/retroceder · A/D desplazarse lateral · flechas izq/der o **mouse** girar ·
+ESPACIO o **click izquierdo** disparar.
+
+El mouse se captura con un click sobre el juego (Pointer Lock) y se suelta con ESC; mientras no está
+capturado se ve el aviso "Click para capturar el mouse (ESC para soltarlo)". El click que captura el mouse
+también dispara.
 
 ## Contrato con el renderer (todo opcional, mismo patrón que `image()` / `text()`)
 
@@ -32,6 +37,13 @@ W/S avanzar/retroceder · A/D desplazarse lateral · flechas izq/der girar · ES
 | `text()` / `textColor()` | `jugador` (cámara) | HUD: texto fijo abajo a la izquierda ("Vida: 100    Enemigos: 4" o "GAME OVER") |
 | `game.say(...)` | `jugador` (cámara) | Mensaje superpuesto (opcional en v1) |
 | `ceilingColor()` / `floorColor()` → hex sin `#` | `jugador` (cámara) | Colores planos de techo y piso |
+
+Eventos que el renderer encola (solo en modo 3D y solo LocalGame):
+
+| Evento | Cuándo | Cómo se escucha en Wollok |
+|---|---|---|
+| `['mouselook', dx]` | Una vez por frame con el mouse capturado, si se movió. `dx` = píxeles horizontales (positivo = derecha), recortado a ±200 | `io.addEventHandler("mouselook", { dx => ... })` |
+| `['mouseclick', posición]` | Cada click (igual que en 2D; la posición no tiene sentido en 3D) | `game.onClickDo({ posicion => ... })` |
 
 Convenciones de la cámara: dirección `(cos a, sin a)`; "derecha" del plano de cámara `(sin a, -cos a)`.
 Wollok tiene y hacia **arriba**; la fila 0 del texto del mapa es el norte.

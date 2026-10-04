@@ -118,6 +118,12 @@ export interface VisualState {
   text?: string
   textColor?: string
   textSize?: number
+  // Optional first-person view (see raycaster.ts). Only present when the visual defines them.
+  cameraAngle?: number
+  exactPosition?: Position
+  isWall?: boolean
+  ceilingColor?: string
+  floorColor?: string
 }
 export interface Position {
   x: number

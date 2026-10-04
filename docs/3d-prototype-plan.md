@@ -264,3 +264,35 @@ En general **el diseño es sólido y encaja con el renderer**: usa la misma conv
 2. Extender `VisualState`/`visualState` con tests que verifiquen que un juego 2D produce exactamente el mismo objeto que antes.
 3. `render3d.ts` + `if` en `render()`.
 4. Ejemplo Wollok de laberinto en `example/` y medición con `performance.measure`.
+
+---
+
+## Etapa 1 — implementada
+
+Archivos: `src/game/raycaster.ts` (núcleo puro), `src/game/render3d.ts` (adaptador p5), `src/game/utils.ts`
+(`invokeOptional`, campos 3D de `VisualState`, caché de paredes), `src/game/render.ts` (un `if` al principio de
+`render()`), `test/game/raycaster.spec.ts`, `test/game/visual-state.spec.ts`.
+
+### Limitaciones conocidas
+
+- **Las paredes se asumen estáticas.** El `VisualState` de un visual con `isWall() == true` se reusa durante
+  `WALL_CACHE_TTL_MS` (500 ms) sin consultar al intérprete. Si una pared cambia de imagen, se mueve, deja de ser
+  pared o dice algo (`game.say`), el cambio tarda hasta 500 ms en verse. Una pared que se quita con `removeVisual`
+  desaparece en el acto (deja de estar en `game.visuals`). La caché aplica también al CLI si se compila contra esta
+  versión (solo afecta a juegos que definen `isWall()`).
+- Sprites en posición redondeada (saltan de celda en celda). Sin niebla sobre sprites (requeriría `tint()`).
+- El mouse no tiene sentido en 3D: los clics se siguen encolando con la posición 2D.
+- Solo LocalGame fue probado.
+
+### Mediciones (Chrome headless, demo de 109 visuales, canvas 640x480, promedios por frame)
+
+| Escenario | update | draw (incluye extraer estado) | raycast total / solo cálculo |
+|---|---|---|---|
+| 2D sin caché (código original) | 3.2 ms | 14.5 ms | — |
+| 2D sin caché (TTL = 0, mismo build) | 2.4 ms | 11–12 ms | — |
+| 2D con caché | 2.7 ms | 2.2 ms | — |
+| 3D quieto | 2.6 ms | 3.3 ms | 1.5 / 0.1 ms |
+| 3D girando | 4.1 ms | 4.4 ms | 2.6 / 0.1 ms |
+| 3D caminando (colisiones en Wollok) | 8.1 ms | 3.5 ms | 1.8 / 0.1 ms |
+
+En todos los casos ~60 fps. El cuello de botella restante es la lógica de juego en Wollok (`flushEvents`).

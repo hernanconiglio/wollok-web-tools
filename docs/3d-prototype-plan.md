@@ -282,7 +282,7 @@ Archivos: `src/game/raycaster.ts` (núcleo puro), `src/game/render3d.ts` (adapta
   versión (solo afecta a juegos que definen `isWall()`).
 - Sprites en posición redondeada (saltan de celda en celda). Sin niebla sobre sprites (requeriría `tint()`).
 - Los clics se siguen encolando con la posición 2D (sin sentido en 3D); el demo los usa solo para disparar.
-- Solo LocalGame fue probado.
+- Probado con LocalGame y con wollok-ts-cli (SocketGame) en la rama `feature/raycasting-3d` del CLI.
 
 ### Mediciones (Chrome headless, demo de 109 visuales, canvas 640x480, promedios por frame)
 
@@ -305,7 +305,8 @@ En todos los casos ~60 fps. El cuello de botella restante es la lógica de juego
   un único `['mouselook', dx]` por frame si hubo movimiento; después del step, si el juego volvió a 2D con el lock
   tomado, lo suelta. `remove` quita los listeners y suelta el lock.
 - `mouseLook.ts`: acumulador puro, recorta cada `take()` a ±200 px.
-- `Game.queueMouseLookEvent(dx)`: LocalGame encola en Wollok; SocketGame no hace nada (3D solo LocalGame).
+- `Game.queueMouseLookEvent(dx)`: LocalGame encola en Wollok; SocketGame emite `mouselook` por el socket
+  (el servidor, por ejemplo wollok-ts-cli, tiene que escucharlo y encolar `buildMouseLookEvent`).
 - El demo gira 0.12°/px (mouse a la derecha = giro horario) y dispara con `game.onClickDo`.
 
 Limitaciones:

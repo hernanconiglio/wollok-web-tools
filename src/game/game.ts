@@ -178,8 +178,8 @@ export class SocketGame implements Game {
     this.socket.emit('mouseEvent', { event, position })
   }
 
-  queueMouseLookEvent(_dx: number): void {
-    // Do nothing: the first-person (3D) view is only supported by LocalGame
+  queueMouseLookEvent(dx: number): void {
+    this.socket.emit('mouselook', dx)
   }
 
   flushEvents(_ms: number): void {

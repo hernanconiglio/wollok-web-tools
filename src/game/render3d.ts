@@ -228,9 +228,9 @@ function drawHud(sketch: p5, camera: VisualState, viewHeight: number) {
   }
 }
 
-function drawPointerLockHint(sketch: p5, viewHeight: number) {
-  // Centered, one line above the camera text so they do not overlap
-  const y = viewHeight - 3 * HUD_MARGIN - HUD_TEXT_SIZE * 1.5
+function drawPointerLockHint(sketch: p5, _viewHeight: number) {
+  // Centered at the top, below the band of game.say messages: the bottom belongs to the weapon and the HUD
+  const y = 4 * HUD_MARGIN + HUD_TEXT_SIZE * 2
   sketch.noStroke()
   sketch.fill(0, 160)
   sketch.rect(0, y - HUD_TEXT_SIZE, sketch.width, 2 * HUD_TEXT_SIZE)

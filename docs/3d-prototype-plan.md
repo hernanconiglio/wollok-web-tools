@@ -314,3 +314,20 @@ Limitaciones:
 - El recorte a ±200 px no filtra un salto menor a 200: en Chrome sobre X11, con input sintético, el primer
   `movementX` después del lock llegó a -194 (Chrome lleva el puntero al centro de la ventana al capturarlo).
   No se probó con un mouse físico; si el salto aparece, conviene descartar el primer evento después de cada lock.
+
+## Juegos más grandes (Comando Wollok 3D, mapa de 48x40)
+
+Agregados al contrato (todos opcionales; los juegos 2D siguen produciendo el mismo `VisualState`):
+
+- `isSprite()`: el visual viaja con `exactPosition` y se dibuja en su posición exacta (enemigos que se mueven suave).
+- `isHud()`: el visual se dibuja sobre la vista 3D como en 2D (barra de estado, números, cara).
+- `hudHeight()` en la cámara: celdas inferiores reservadas para el HUD; la vista 3D y el arma se dibujan arriba.
+- Caché de paredes: se refrescan como mucho 8 cada 16 ms, y solo se descartan las que dejaron de ser visuales.
+  Con cientos de paredes un cambio puede tardar más de 500 ms en verse (quitar una pared es inmediato).
+- Piso y techo se oscurecen hacia el horizonte; los sprites se oscurecen con la distancia (filtro del canvas).
+- El aviso para capturar el mouse se muestra arriba, para no tapar el arma ni el HUD.
+
+Lecciones de rendimiento del lado Wollok (medidas en el intérprete, ~20-50 µs por mensaje):
+cada `onTick` cuesta en cada tick aunque no le toque correr, y cada `game.schedule` pendiente también;
+`game.sound(...).play()` deja el sonido en el juego hasta que se le hace `stop()`; las cosas lejanas no
+deberían ser visuales (agregarlas y quitarlas según la distancia); la IA tiene que repartirse por turnos.

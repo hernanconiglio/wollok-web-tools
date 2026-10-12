@@ -37,6 +37,9 @@ también dispara.
 | `text()` / `textColor()` | `jugador` (cámara) | HUD: texto fijo abajo a la izquierda ("Vida: 100    Enemigos: 4" o "GAME OVER") |
 | `game.say(...)` | `jugador` (cámara) | Mensaje superpuesto (opcional en v1) |
 | `ceilingColor()` / `floorColor()` → hex sin `#` | `jugador` (cámara) | Colores planos de techo y piso |
+| `hudHeight()` → celdas | cámara | Celdas de abajo reservadas para el HUD: la vista 3D, su horizonte y el arma quedan arriba |
+| `isSprite()` → `true` | enemigos, proyectiles | Sprite dibujado en su posición **exacta** (se mueve suave). Sin esto, se dibuja centrado en su celda |
+| `isHud()` → `true` | barra de estado, números, cara | Se dibuja encima de la vista 3D igual que en 2D (posición en celdas, imagen apoyada abajo a la izquierda) |
 
 Eventos que el renderer encola (solo en modo 3D y solo LocalGame):
 

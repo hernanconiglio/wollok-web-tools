@@ -1,7 +1,7 @@
 import p5 from 'p5'
-import { pathToImage, write } from './render.js'
+import { drawImage, drawText, pathToImage, write } from './render.js'
 import { FOV_DEG, ProjectedSprite, Sprite, WallColumn, WallMap, buildWallMap, castRays, findCamera, projectSprites, projectionScale, zBufferFrom } from './raycaster.js'
-import { BoardState, DEFAULT_IMAGE, VisualState, hexaToColor } from './utils.js'
+import { BoardState, DEFAULT_IMAGE, VisualState, hexaToColor, positionToPixels } from './utils.js'
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 // OPTIONAL FIRST-PERSON VIEW (p5 adapter of raycaster.ts)
@@ -21,6 +21,9 @@ const WALL_COLOR = 'gray'
 const Y_SIDE_SHADE = 0.35
 const FOG_PER_UNIT = 0.06
 const MAX_FOG = 0.65
+const SPRITE_FOG_PER_UNIT = 0.05
+const MAX_SPRITE_FOG = 0.6
+const FLOOR_BANDS = 24
 const WEAPON_HEIGHT = 0.45
 const HUD_TEXT_SIZE = 18
 const HUD_MARGIN = 10
@@ -60,6 +63,8 @@ export function render3d(sketch: p5, board: BoardState, visuals: VisualState[], 
   warnIfMultipleCameras(visuals, camera)
 
   const { width } = sketch
+  // The bottom hudHeight() cells are left for the HUD: the 3D view (and its horizon) is the area above them
+  const viewHeight = sketch.height - (camera.hudHeight ?? 0) * board.cellSize
   const view = {
     x: camera.exactPosition?.x ?? camera.position.x,
     y: camera.exactPosition?.y ?? camera.position.y,
@@ -73,12 +78,13 @@ export function render3d(sketch: p5, board: BoardState, visuals: VisualState[], 
   window.performance.mark('raycast-cast-end')
 
   const scale = projectionScale(width, FOV_DEG)
-  drawCeilingAndFloor(sketch, camera)
-  columns.forEach(column => drawWallColumn(sketch, column, scale, images))
-  sprites.forEach(sprite => drawSprite(sketch, sprite, images))
-  drawWeapon(sketch, camera, images)
-  drawHud(sketch, camera)
-  if (!hasPointerLock(sketch)) drawPointerLockHint(sketch)
+  drawCeilingAndFloor(sketch, camera, viewHeight)
+  columns.forEach(column => drawWallColumn(sketch, column, scale, viewHeight, images))
+  sprites.forEach(sprite => drawSprite(sketch, sprite, viewHeight, images))
+  drawWeapon(sketch, camera, viewHeight, images)
+  drawHudVisuals(sketch, board, visuals, images)
+  drawHud(sketch, camera, viewHeight)
+  if (!hasPointerLock(sketch)) drawPointerLockHint(sketch, viewHeight)
   if (SHOW_MINIMAP) drawMinimap(sketch, wallMap, visuals, camera, view.x, view.y, view.angleDeg)
 
   window.performance.mark('raycast-end')
@@ -103,47 +109,59 @@ function imageOrDefault(images: Map<string, p5.Image>, path: string): p5.Image {
 function spritesOf(visuals: VisualState[], camera: VisualState, images: Map<string, p5.Image>): Sprite[] {
   const sprites: Sprite[] = []
   for (const visual of visuals) {
-    if (visual === camera || visual.isWall === true || visual.image === undefined) continue
+    if (visual === camera || visual.isWall === true || visual.isHud === true || visual.image === undefined) continue
     const image = imageOrDefault(images, visual.image)
-    sprites.push({ x: visual.position.x, y: visual.position.y, image: visual.image, aspect: image.width / image.height })
+    // isSprite(): drawn at the exact position, so it moves smoothly. Otherwise, centered in its cell.
+    const { x, y } = visual.exactPosition ?? visual.position
+    sprites.push({ x, y, image: visual.image, aspect: image.width / image.height })
   }
   return sprites
 }
 
-function drawCeilingAndFloor(sketch: p5, camera: VisualState) {
-  const { width, height } = sketch
+// Flat colors, darker towards the horizon (far away), like the fog of the walls
+function drawCeilingAndFloor(sketch: p5, camera: VisualState, viewHeight: number) {
+  const { width } = sketch
+  const horizon = viewHeight / 2
+  const bandHeight = horizon / FLOOR_BANDS
+  const ceiling = sketch.color(hexaToColor(camera.ceilingColor ?? DEFAULT_CEILING_COLOR)!)
+  const floorColor = sketch.color(hexaToColor(camera.floorColor ?? DEFAULT_FLOOR_COLOR)!)
+  const black = sketch.color(0)
   sketch.noStroke()
-  sketch.fill(hexaToColor(camera.ceilingColor ?? DEFAULT_CEILING_COLOR)!)
-  sketch.rect(0, 0, width, height / 2)
-  sketch.fill(hexaToColor(camera.floorColor ?? DEFAULT_FLOOR_COLOR)!)
-  sketch.rect(0, height / 2, width, height - height / 2)
+  for (let band = 0; band < FLOOR_BANDS; band++) {
+    // band 0 is the closest to the camera (top of the ceiling, bottom of the floor)
+    const darkness = MAX_FOG * band / FLOOR_BANDS
+    sketch.fill(sketch.lerpColor(ceiling, black, darkness))
+    sketch.rect(0, band * bandHeight, width, bandHeight + 1)
+    sketch.fill(sketch.lerpColor(floorColor, black, darkness))
+    sketch.rect(0, viewHeight - (band + 1) * bandHeight, width, bandHeight + 1)
+  }
 }
 
 /**
  * Draws a vertical strip of an image. Strips taller than the screen (things very close to the camera)
  * only draw their visible part, instead of asking the canvas for a huge image.
  */
-function drawStrip(sketch: p5, image: p5.Image, x: number, width: number, top: number, height: number, sourceX: number, sourceWidth: number) {
+function drawStrip(sketch: p5, image: p5.Image, x: number, width: number, top: number, height: number, sourceX: number, sourceWidth: number, viewHeight: number) {
   const visibleTop = max(0, top)
-  const visibleBottom = min(sketch.height, top + height)
+  const visibleBottom = min(viewHeight, top + height)
   if (visibleBottom <= visibleTop) return
   const sourceY = (visibleTop - top) / height * image.height
   const sourceHeight = (visibleBottom - visibleTop) / height * image.height
   sketch.image(image, x, visibleTop, width, visibleBottom - visibleTop, sourceX, sourceY, sourceWidth, sourceHeight)
 }
 
-function drawWallColumn(sketch: p5, column: WallColumn, scale: number, images: Map<string, p5.Image>) {
+function drawWallColumn(sketch: p5, column: WallColumn, scale: number, viewHeight: number, images: Map<string, p5.Image>) {
   const { screenX, width, distance, wall, texX, side } = column
   const lineHeight = scale / distance
-  const top = (sketch.height - lineHeight) / 2
+  const top = (viewHeight - lineHeight) / 2
 
   if (wall.image === undefined) {
     sketch.fill(WALL_COLOR)
-    sketch.rect(screenX, max(0, top), width, min(sketch.height, lineHeight))
+    sketch.rect(screenX, max(0, top), width, min(viewHeight, lineHeight))
   } else {
     const texture = imageOrDefault(images, wall.image)
     const textureX = min(floor(texX * texture.width), texture.width - 1)
-    drawStrip(sketch, texture, screenX, width, top, lineHeight, textureX, 1)
+    drawStrip(sketch, texture, screenX, width, top, lineHeight, textureX, 1, viewHeight)
   }
 
   // No tint(): it creates a tinted copy of the image on every call. A translucent black rect is much cheaper.
@@ -151,36 +169,51 @@ function drawWallColumn(sketch: p5, column: WallColumn, scale: number, images: M
   const shade = 1 - (1 - fog) * (side === 'y' ? 1 - Y_SIDE_SHADE : 1)
   if (shade > 0.01) {
     sketch.fill(0, shade * 255)
-    sketch.rect(screenX, max(0, top), width, min(sketch.height, lineHeight))
+    sketch.rect(screenX, max(0, top), width, min(viewHeight, lineHeight))
   }
 }
 
-function drawSprite(sketch: p5, sprite: ProjectedSprite, images: Map<string, p5.Image>) {
+function drawSprite(sketch: p5, sprite: ProjectedSprite, viewHeight: number, images: Map<string, p5.Image>) {
   const image = imageOrDefault(images, sprite.image)
   // Sprites are 1 unit tall and lay on the floor, like the walls
-  const top = (sketch.height - sprite.height) / 2
+  const top = (viewHeight - sprite.height) / 2
+  // Darker when far away. A canvas filter only affects the sprite pixels (a black rect would cover its transparent parts)
+  const fog = min(MAX_SPRITE_FOG, sprite.distance * SPRITE_FOG_PER_UNIT)
+  const context = sketch.drawingContext as CanvasRenderingContext2D
+  if (fog > 0.02) context.filter = `brightness(${(1 - fog).toFixed(2)})`
   // A sprite that is not occluded at all is a single run: a single image() call
   for (const { x0, x1 } of sprite.runs) {
     const u0 = max(0, (x0 - sprite.screenX) / sprite.width)
     const u1 = min(1, (x1 - sprite.screenX) / sprite.width)
-    drawStrip(sketch, image, x0, x1 - x0, top, sprite.height, u0 * image.width, (u1 - u0) * image.width)
+    drawStrip(sketch, image, x0, x1 - x0, top, sprite.height, u0 * image.width, (u1 - u0) * image.width, viewHeight)
+  }
+  context.filter = 'none'
+}
+
+function drawWeapon(sketch: p5, camera: VisualState, viewHeight: number, images: Map<string, p5.Image>) {
+  if (camera.image === undefined) return
+  const weapon = imageOrDefault(images, camera.image)
+  const height = viewHeight * WEAPON_HEIGHT
+  const width = weapon.width * height / weapon.height
+  sketch.image(weapon, (sketch.width - width) / 2, viewHeight - height, width, height)
+}
+
+// Visuals that define isHud() are drawn over the 3D view exactly as in 2D (cells, anchored at their bottom-left corner)
+function drawHudVisuals(sketch: p5, board: BoardState, visuals: VisualState[], images: Map<string, p5.Image>) {
+  for (const visual of visuals) {
+    if (visual.isHud !== true) continue
+    const { x, y } = positionToPixels(visual.position, sketch.height, board.cellSize)
+    if (visual.image !== undefined) drawImage(images, visual.image, sketch, x, y)
+    if (visual.text) drawText(sketch, visual.text, x, y, board.cellSize, visual.textColor)
   }
 }
 
-function drawWeapon(sketch: p5, camera: VisualState, images: Map<string, p5.Image>) {
-  if (camera.image === undefined) return
-  const weapon = imageOrDefault(images, camera.image)
-  const height = sketch.height * WEAPON_HEIGHT
-  const width = weapon.width * height / weapon.height
-  sketch.image(weapon, (sketch.width - width) / 2, sketch.height - height, width, height)
-}
-
-function drawHud(sketch: p5, camera: VisualState) {
+function drawHud(sketch: p5, camera: VisualState, viewHeight: number) {
   const color = hexaToColor(camera.textColor) ?? 'white'
   if (camera.text)
     write(sketch, {
       text: camera.text, color, size: HUD_TEXT_SIZE,
-      position: { x: HUD_MARGIN, y: sketch.height - HUD_MARGIN },
+      position: { x: HUD_MARGIN, y: viewHeight - HUD_MARGIN },
       horizAlign: sketch.LEFT, vertAlign: sketch.BOTTOM,
     })
 
@@ -195,9 +228,9 @@ function drawHud(sketch: p5, camera: VisualState) {
   }
 }
 
-function drawPointerLockHint(sketch: p5) {
-  // Centered, one line above the HUD so they do not overlap
-  const y = sketch.height - 3 * HUD_MARGIN - HUD_TEXT_SIZE * 1.5
+function drawPointerLockHint(sketch: p5, viewHeight: number) {
+  // Centered, one line above the camera text so they do not overlap
+  const y = viewHeight - 3 * HUD_MARGIN - HUD_TEXT_SIZE * 1.5
   sketch.noStroke()
   sketch.fill(0, 160)
   sketch.rect(0, y - HUD_TEXT_SIZE, sketch.width, 2 * HUD_TEXT_SIZE)

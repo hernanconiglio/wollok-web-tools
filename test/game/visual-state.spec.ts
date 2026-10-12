@@ -2,7 +2,7 @@ import { should } from 'chai'
 import { readFileSync } from 'fs'
 import { Interpreter, RuntimeObject } from 'wollok-ts'
 import { findCamera } from '../../src/game/raycaster.js'
-import { VisualState, WALL_CACHE_TTL_MS, clearWallCache, visualState } from '../../src/game/utils.js'
+import { VisualState, WALL_CACHE_TTL_MS, WALL_REFRESHES_PER_WINDOW, WALL_REFRESH_WINDOW_MS, clearWallCache, visualState } from '../../src/game/utils.js'
 import { SLOW_TEST_TIMEOUT, runProgram } from './wollokProgram.js'
 
 should()
@@ -160,6 +160,70 @@ describe('visualState', function () {
         const jugador = interpreter.object('raycaster.jugador')
         visualState(interpreter, jugador, 10_000).should.not.equal(visualState(interpreter, jugador, 10_000))
       })
+
+      it(`refreshes at most ${WALL_REFRESHES_PER_WINDOW} expired walls every ${WALL_REFRESH_WINDOW_MS} ms, the rest keep their state`, () => {
+        const walls = visualsOf(interpreter).filter(visual => visual.module.lookupMethod('isWall', 0))
+        const first = walls.map(wall => visualState(interpreter, wall, 10_000))
+        const expired = 10_000 + WALL_CACHE_TTL_MS
+        const second = walls.map(wall => visualState(interpreter, wall, expired))
+        const refreshed = second.filter((state, i) => state !== first[i])
+        refreshed.should.have.length(WALL_REFRESHES_PER_WINDOW)
+        const nextWindow = walls.map(wall => visualState(interpreter, wall, expired + WALL_REFRESH_WINDOW_MS))
+        nextWindow.filter((state, i) => state !== second[i]).should.have.length(WALL_REFRESHES_PER_WINDOW)
+      })
+    })
+  })
+
+  describe('sprites, HUD and camera HUD height', () => {
+    const GAME = `
+      import wollok.game.*
+      object camara {
+        method position() = game.at(1.5, 2.25)
+        method cameraAngle() = 0
+        method hudHeight() = 6
+      }
+      object demonio {
+        method position() = game.at(3.4, 4.6)
+        method image() = "demonio.png"
+        method isSprite() = true
+      }
+      object barra {
+        method position() = game.origin()
+        method image() = "barra.png"
+        method isHud() = true
+      }
+      object lampara {
+        method position() = game.at(2.4, 2)
+        method image() = "lampara.png"
+      }
+      program juego {
+        [camara, demonio, barra, lampara].forEach { v => game.addVisual(v) }
+      }
+    `
+    let states: VisualState[]
+
+    beforeEach(() => {
+      const interpreter = runProgram('juego', GAME)
+      states = visualsOf(interpreter).map(visual => visualState(interpreter, visual))
+    })
+
+    it('the camera carries the height of the HUD (in cells)', () => {
+      states[0].hudHeight!.should.equal(6)
+    })
+
+    it('a visual that defines isSprite() carries its exact position, and still its rounded one', () => {
+      states[1].isSprite!.should.equal(true)
+      states[1].exactPosition!.should.deep.equal({ x: 3.4, y: 4.6 })
+      states[1].position.should.deep.equal({ x: 3, y: 5 })
+    })
+
+    it('a visual that defines isHud() is marked as HUD', () => {
+      states[2].isHud!.should.equal(true)
+      ;(states[2].exactPosition === undefined).should.equal(true)
+    })
+
+    it('other visuals do not get any new key', () => {
+      Object.keys(states[3]).should.have.members(['image', 'position', 'text', 'textColor', 'message', 'messageTime'])
     })
   })
 })

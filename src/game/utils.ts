@@ -135,6 +135,9 @@ export interface VisualState {
   isWall?: boolean
   ceilingColor?: string
   floorColor?: string
+  hudHeight?: number
+  isSprite?: boolean
+  isHud?: boolean
 }
 export interface Position {
   x: number
@@ -151,30 +154,61 @@ export interface Resolution {
 
 export function hexaToColor(textColor?: string): string | undefined { return !textColor ? undefined : '#' + textColor }
 
-// Walls (visuals with isWall() == true) are assumed to be STATIC: their state is reused for WALL_CACHE_TTL_MS
-// without asking the interpreter again, because reading ~100 walls every frame does not fit in a 60 fps frame.
-// A wall that changes its image, position or says something takes up to WALL_CACHE_TTL_MS to show it.
+// Walls (visuals with isWall() == true) are assumed to be STATIC: their state is reused without asking the
+// interpreter again, because reading hundreds of walls every frame does not fit in a 60 fps frame.
+// A cached wall is refreshed after WALL_CACHE_TTL_MS, but at most WALL_REFRESHES_PER_WINDOW walls every
+// WALL_REFRESH_WINDOW_MS, so big maps do not refresh all their walls in the same frame: with many walls, a change
+// in a wall (image, position, message) can take longer than WALL_CACHE_TTL_MS to show. Removing it is immediate.
 export const WALL_CACHE_TTL_MS = 500
+export const WALL_REFRESHES_PER_WINDOW = 8
+export const WALL_REFRESH_WINDOW_MS = 16
 
-const wallCache = new Map<Id, { state: VisualState, expiresAt: number }>()
+interface CachedWall { state: VisualState, expiresAt: number, lastSeen: number }
+
+const wallCache = new Map<Id, CachedWall>()
 let nextWallCacheSweep = 0
+let refreshWindowStart = -Infinity
+let refreshesInWindow = 0
 
 export function clearWallCache(): void {
   wallCache.clear()
   nextWallCacheSweep = 0
+  refreshWindowStart = -Infinity
+  refreshesInWindow = 0
 }
 
 function sweepWallCache(now: number) {
   if (now < nextWallCacheSweep) return
-  // Drops the walls that are no longer visuals (nobody asks for them, so they are never refreshed)
-  for (const [id, { expiresAt }] of wallCache) if (expiresAt <= now) wallCache.delete(id)
+  // Drops the walls that are no longer visuals: nobody asks for them anymore
+  for (const [id, { lastSeen }] of wallCache) if (lastSeen + 4 * WALL_CACHE_TTL_MS <= now) wallCache.delete(id)
   nextWallCacheSweep = now + WALL_CACHE_TTL_MS
+}
+
+function takeWallRefresh(now: number): boolean {
+  if (now - refreshWindowStart >= WALL_REFRESH_WINDOW_MS) {
+    refreshWindowStart = now
+    refreshesInWindow = 0
+  }
+  if (refreshesInWindow >= WALL_REFRESHES_PER_WINDOW) return false
+  refreshesInWindow++
+  return true
+}
+
+// Through x()/y(): a position may not have fields
+function exactPositionOf(interpreter: Interpreter, position: RuntimeObject): Position {
+  return {
+    x: interpreter.send('x', position)!.innerNumber!,
+    y: interpreter.send('y', position)!.innerNumber!,
+  }
 }
 
 export function visualState(interpreter: Interpreter, visual: RuntimeObject, now: number = Date.now()): VisualState {
   sweepWallCache(now)
   const cachedWall = wallCache.get(visual.id)
-  if (cachedWall && cachedWall.expiresAt > now) return cachedWall.state
+  if (cachedWall) {
+    cachedWall.lastSeen = now
+    if (cachedWall.expiresAt > now || !takeWallRefresh(now)) return cachedWall.state
+  }
 
   const image = invokeMethod(interpreter, visual, 'image')
   const text = invokeMethod(interpreter, visual, 'text')
@@ -194,7 +228,7 @@ export function visualState(interpreter: Interpreter, visual: RuntimeObject, now
   if (isWall) {
     state.isWall = isWall.innerBoolean
     if (state.isWall) {
-      wallCache.set(visual.id, { state, expiresAt: now + WALL_CACHE_TTL_MS })
+      wallCache.set(visual.id, { state, expiresAt: now + WALL_CACHE_TTL_MS, lastSeen: now })
       return state
     }
   }
@@ -202,16 +236,28 @@ export function visualState(interpreter: Interpreter, visual: RuntimeObject, now
   const cameraAngle = invokeOptional(interpreter, visual, 'cameraAngle')
   if (cameraAngle) {
     state.cameraAngle = cameraAngle.innerNumber
-    // The camera moves continuously: its exact position, through x()/y() (a position may not have fields)
-    state.exactPosition = {
-      x: interpreter.send('x', position)!.innerNumber!,
-      y: interpreter.send('y', position)!.innerNumber!,
-    }
+    // The camera moves continuously: its exact position
+    state.exactPosition = exactPositionOf(interpreter, position)
     const ceilingColor = invokeMethod(interpreter, visual, 'ceilingColor')
     const floorColor = invokeMethod(interpreter, visual, 'floorColor')
+    const hudHeight = invokeOptional(interpreter, visual, 'hudHeight')
     if (ceilingColor !== undefined) state.ceilingColor = ceilingColor
     if (floorColor !== undefined) state.floorColor = floorColor
+    if (hudHeight) state.hudHeight = hudHeight.innerNumber
+    return state
   }
+
+  // Sprites that move continuously (enemies, projectiles) are drawn at their exact position
+  const isSprite = invokeOptional(interpreter, visual, 'isSprite')
+  if (isSprite) {
+    state.isSprite = isSprite.innerBoolean
+    if (state.isSprite) state.exactPosition = exactPositionOf(interpreter, position)
+    return state
+  }
+
+  // HUD: drawn over the first-person view, as in 2D
+  const isHud = invokeOptional(interpreter, visual, 'isHud')
+  if (isHud) state.isHud = isHud.innerBoolean
 
   return state
 }

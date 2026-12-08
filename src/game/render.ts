@@ -205,4 +205,23 @@ function render(game: Game, sketch: p5, images: Map<string, p5.Image>) {
 
   // Draw the messages last (on top of the visuals)
   messagesToDraw.forEach(drawMessage(sketch))
+
+  drawPointer(sketch, images, game.mouseImage)
+}
+
+/**
+ * Without a custom image (`mouse.image(...)`) nothing is drawn and the native pointer is shown.
+ * With one, the native pointer is hidden over the board and the image is drawn centered on it.
+ */
+export function drawPointer(sketch: p5, images: Map<string, p5.Image>, pointerImage?: string): void {
+  const image = pathToImage(images, pointerImage)
+  if (!image) {
+    sketch.cursor(sketch.ARROW)
+    return
+  }
+  sketch.noCursor()
+  sketch.push()
+  sketch.imageMode(sketch.CENTER)
+  sketch.image(image, sketch.mouseX, sketch.mouseY)
+  sketch.pop()
 }

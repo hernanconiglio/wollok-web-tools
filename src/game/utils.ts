@@ -44,18 +44,56 @@ export function buildKeyReleaseEvent(interpreter: Interpreter, keyCode: string):
   ]
 }
 
-export function buildMouseClickedEvent(interpreter: Interpreter, position: Position): RuntimeObject[] {
+/** Mouse events understood by wollok.game (see `game.onClickDo`, `mouse` and `MouseButton`) */
+export const MOUSE_EVENTS = [
+  'mouseclick',
+  'doubleclick',
+  'rightclick',
+  'mousemove',
+  'leftpress',
+  'leftrelease',
+  'rightpress',
+  'rightrelease',
+] as const
+
+export type MouseEventName = typeof MOUSE_EVENTS[number]
+
+export type MouseButtonName = 'left' | 'right'
+
+export function isMouseEvent(event: unknown): event is MouseEventName {
+  return MOUSE_EVENTS.includes(event as MouseEventName)
+}
+
+export function buildMouseEvent(interpreter: Interpreter, event: MouseEventName, position: Position): RuntimeObject[] {
   return [
-    interpreter.reify('mouseclick'),
+    interpreter.reify(event),
     wPosition(interpreter, position),
   ]
 }
 
+export function buildMouseClickedEvent(interpreter: Interpreter, position: Position): RuntimeObject[] {
+  return buildMouseEvent(interpreter, 'mouseclick', position)
+}
+
 export function buildDoubleClickedEvent(interpreter: Interpreter, position: Position): RuntimeObject[] {
-  return [
-    interpreter.reify('doubleclick'),
-    wPosition(interpreter, position),
-  ]
+  return buildMouseEvent(interpreter, 'doubleclick', position)
+}
+
+function mouseObject(interpreter: Interpreter): RuntimeObject | undefined {
+  return interpreter.evaluation.environment.getNodeOrUndefinedByFQN('wollok.game.mouse')
+    ? interpreter.object('wollok.game.mouse')
+    : undefined // older wollok-language versions without mouse support
+}
+
+/** Keeps `mouse.position()` in sync with the pointer, before queueing a mouse event */
+export function updateMousePosition(interpreter: Interpreter, position: Position): void {
+  const mouse = mouseObject(interpreter)
+  if (mouse) interpreter.send('position', mouse, wPosition(interpreter, position))
+}
+
+/** Custom pointer image set with `mouse.image(...)`, or undefined to show the native pointer */
+export function mouseImage(interpreter: Interpreter): string | undefined {
+  return mouseObject(interpreter)?.get('image')?.innerString
 }
 
 export function wPosition(interpreter: Interpreter, { x, y }: Position): RuntimeObject {

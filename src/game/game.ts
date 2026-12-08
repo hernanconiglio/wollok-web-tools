@@ -6,7 +6,7 @@ import { GameSound } from './gameSound.js'
 import { step } from './render.js'
 import { sketch } from './sketch.js'
 import { Howl } from 'howler'
-import { Asset, BoardState, Position, Resolution, SoundState, VisualState, boardState, buildDoubleClickedEvent, buildKeyPressEvent, buildKeyReleaseEvent, buildMouseClickedEvent, canvasResolution, flushEvents, queueEvent, soundState, visualState } from './utils.js'
+import { Asset, BoardState, MouseEventName, Position, Resolution, SoundState, VisualState, boardState, buildKeyPressEvent, buildKeyReleaseEvent, buildMouseEvent, canvasResolution, flushEvents, mouseImage, queueEvent, soundState, updateMousePosition, visualState } from './utils.js'
 
 const { round } = Math
 
@@ -29,6 +29,8 @@ export interface Game {
   queueKeyReleaseEvent(...events: string[]): void
   queueMouseClickedEvent(position: Position): void
   queueDoubleClickedEvent(position: Position): void
+  queueMouseEvent(event: MouseEventName, position: Position): void
+  get mouseImage(): string | undefined
   flushEvents(ms: number): void
   step(sketch: p5, gameState: GameState): void
 }
@@ -74,12 +76,19 @@ export class LocalGame implements Game {
   }
 
   queueMouseClickedEvent(position: Position): void {
-    queueEvent(this.interpreter, buildMouseClickedEvent(this.interpreter, position))
+    this.queueMouseEvent('mouseclick', position)
   }
 
   queueDoubleClickedEvent(position: Position): void {
-    queueEvent(this.interpreter, buildDoubleClickedEvent(this.interpreter, position))
+    this.queueMouseEvent('doubleclick', position)
   }
+
+  queueMouseEvent(event: MouseEventName, position: Position): void {
+    updateMousePosition(this.interpreter, position)
+    queueEvent(this.interpreter, buildMouseEvent(this.interpreter, event, position))
+  }
+
+  get mouseImage(): string | undefined { return mouseImage(this.interpreter) }
 
   flushEvents(ms: number): void{
     flushEvents(this.interpreter, ms)
@@ -104,6 +113,8 @@ export class SocketGame implements Game {
 
   running = false
 
+  mouseImage: string | undefined = undefined
+
   constructor(socket: Socket) {
     this.socket = socket
 
@@ -112,6 +123,7 @@ export class SocketGame implements Game {
     socket.on('board', data => this.board = data)
     socket.on('visuals', data => this.visuals = data)
     socket.on('sounds', data => this.soundStates = data)
+    socket.on('mouseImage', (data?: string) => this.mouseImage = data ?? undefined)
 
     socket.on('images', (imgs: Asset[]) => {
       imgs.forEach(({ name, url }) =>
@@ -155,6 +167,10 @@ export class SocketGame implements Game {
 
   queueDoubleClickedEvent(position: Position): void {
     this.socket.emit('doubleClicked', position)
+  }
+
+  queueMouseEvent(event: MouseEventName, position: Position): void {
+    this.socket.emit('mouseEvent', { event, position })
   }
 
   flushEvents(_ms: number): void {

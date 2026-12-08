@@ -1,6 +1,6 @@
 import { should } from 'chai'
 import { buildEnvironment, interpret, Interpreter, WRENatives } from 'wollok-ts'
-import { buildDoubleClickedEvent, buildKeyPressEvent, buildKeyReleaseEvent, buildMouseClickedEvent, pixelsToPosition, positionToPixels, visualState } from '../../src/game/utils.js'
+import { buildDoubleClickedEvent, buildKeyPressEvent, buildKeyReleaseEvent, buildMouseClickedEvent, buildMouseEvent, isMouseEvent, mouseImage, pixelsToPosition, positionToPixels, updateMousePosition, visualState } from '../../src/game/utils.js'
 
 should()
 
@@ -39,6 +39,37 @@ describe('Game', () => {
       name.innerString!.should.deep.equal('doubleclick')
       position.get('x')!.innerNumber!.should.deep.equal(1)
       position.get('y')!.innerNumber!.should.deep.equal(3)
+    })
+
+    it('builds any mouse event with a board-cell position', () => {
+      const [name, position] = buildMouseEvent(interpreter, 'rightpress', { x: 4, y: 2 })
+      name.innerString!.should.equal('rightpress')
+      position.get('x')!.innerNumber!.should.equal(4)
+      position.get('y')!.innerNumber!.should.equal(2)
+    })
+
+    it('recognizes only the mouse events understood by wollok.game', () => {
+      isMouseEvent('mouseclick').should.equal(true)
+      isMouseEvent('rightrelease').should.equal(true)
+      isMouseEvent('mousemove').should.equal(true)
+      isMouseEvent('keypress').should.equal(false)
+      isMouseEvent(undefined).should.equal(false)
+    })
+
+    it('updates mouse.position', () => {
+      updateMousePosition(interpreter, { x: 3, y: 1 })
+      const position = interpreter.object('wollok.game.mouse').get('position')!
+      position.get('x')!.innerNumber!.should.equal(3)
+      position.get('y')!.innerNumber!.should.equal(1)
+    })
+
+    it('has no custom pointer image by default', () => {
+      should().not.exist(mouseImage(interpreter))
+    })
+
+    it('reads the custom pointer image', () => {
+      interpreter.send('image', interpreter.object('wollok.game.mouse'), interpreter.reify('crosshair.png'))
+      mouseImage(interpreter)!.should.equal('crosshair.png')
     })
 
     it('builds a key press event with the pressed key', () => {

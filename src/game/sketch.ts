@@ -4,7 +4,7 @@ import Game from './game.js'
 import { MediaFile } from './gameProject.js'
 import { GameSound } from './gameSound.js'
 import { resizeCanvas } from './render.js'
-import { pixelsToPosition, wKeyCode } from './utils.js'
+import { MouseButtonName, Position, pixelsToPosition, wKeyCode } from './utils.js'
 import { Howl } from 'howler'
 import BASE64_IMAGES from './images'
 
@@ -18,6 +18,7 @@ export const sketch = (game: Game, projectImages: MediaFile[], projectSounds: Me
   let stop = false
   const gamePaused = false
   const audioMuted = false
+  let lastMousePosition: Position | undefined
 
   p.preload = () => {
     BASE64_IMAGES.forEach((base64Data, path) =>
@@ -44,6 +45,8 @@ export const sketch = (game: Game, projectImages: MediaFile[], projectSounds: Me
   p.setup = () => {
     const { width, height } = game.canvasResolution
     const renderer = p.createCanvas(width, height)
+    // right click is a game event: don't open the browser context menu over the board
+    renderer.elt.addEventListener('contextmenu', (event: Event) => event.preventDefault())
     if (canvasParent) renderer.parent(canvasParent)
     resizeCanvas(width, height, renderer, canvasParent)
   }
@@ -51,7 +54,31 @@ export const sketch = (game: Game, projectImages: MediaFile[], projectSounds: Me
   p.draw = () => {
     if (gamePaused) return
     if (!game.running) { stop = true }
-    else game.step(p, { images, sounds, currentSounds, audioMuted, gamePaused })
+    else {
+      queueMouseMove()
+      game.step(p, { images, sounds, currentSounds, audioMuted, gamePaused })
+    }
+  }
+
+  const mouseOverCanvas = (): boolean =>
+    p.mouseX >= 0 && p.mouseX < p.width && p.mouseY >= 0 && p.mouseY < p.height
+
+  const mousePosition = (): Position => pixelsToPosition(p.mouseX, p.mouseY, game.board, p.height)
+
+  const mouseButton = (): MouseButtonName | undefined => {
+    if (p.mouseButton === p.LEFT) return 'left'
+    if (p.mouseButton === p.RIGHT) return 'right'
+    return undefined
+  }
+
+  // Once per frame, and only when the pointer moves to another cell,
+  // so the event queue is not flooded with every native mousemove
+  const queueMouseMove = () => {
+    if (!mouseOverCanvas()) return
+    const position = mousePosition()
+    if (lastMousePosition?.x === position.x && lastMousePosition?.y === position.y) return
+    lastMousePosition = position
+    game.queueMouseEvent('mousemove', position)
   }
 
 
@@ -72,15 +99,35 @@ export const sketch = (game: Game, projectImages: MediaFile[], projectSounds: Me
     return false
   }
 
+  // Mouse handlers return undefined (not false) outside the board,
+  // so the rest of the page keeps its default mouse behaviour
+
+  p.mousePressed = () => {
+    const button = mouseButton()
+    if (gamePaused || !button || !mouseOverCanvas()) return
+    game.queueMouseEvent(`${button}press`, mousePosition())
+    return false
+  }
+
+  // Released even outside the board, so whilePressedDo never gets stuck
+  p.mouseReleased = () => {
+    const button = mouseButton()
+    if (gamePaused || !button) return
+    const position = mousePosition()
+    game.queueMouseEvent(`${button}release`, position)
+    if (button === 'right' && mouseOverCanvas()) game.queueMouseEvent('rightclick', position)
+    return mouseOverCanvas() ? false : undefined
+  }
+
   p.mouseClicked = () => {
-    const position = pixelsToPosition(p.mouseX, p.mouseY, game.board, p.height)
-    game.queueMouseClickedEvent(position)
+    if (gamePaused || !mouseOverCanvas()) return
+    game.queueMouseEvent('mouseclick', mousePosition())
     return false
   }
 
   p.doubleClicked = () => {
-    const position = pixelsToPosition(p.mouseX, p.mouseY, game.board, p.height)
-    game.queueDoubleClickedEvent(position)
+    if (gamePaused || !mouseOverCanvas()) return
+    game.queueMouseEvent('doubleclick', mousePosition())
     return false
   }
 

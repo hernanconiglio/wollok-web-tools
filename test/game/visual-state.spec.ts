@@ -11,18 +11,19 @@ should()
 function legacyVisualState(interpreter: Interpreter, visual: RuntimeObject): VisualState {
   const invokeMethod = (method: string) => {
     const lookedUpMethod = visual.module.lookupMethod(method, 0)
-    return lookedUpMethod && interpreter.invoke(lookedUpMethod, visual)!.innerString
+    return lookedUpMethod && interpreter.invoke(lookedUpMethod, visual)!
   }
-  const image = invokeMethod('image')
-  const text = invokeMethod('text')
-  const textColor = invokeMethod('textColor')
+  const image = invokeMethod('image')?.innerString
+  const text = invokeMethod('text')?.innerString
+  const textColor = invokeMethod('textColor')?.innerString
+  const textSize = invokeMethod('textSize')?.innerNumber
   const position = interpreter.send('position', visual)!
   const roundedPosition = interpreter.send('round', position)!
   const x = roundedPosition.get('x')!.innerNumber!
   const y = roundedPosition.get('y')!.innerNumber!
   const message = visual.get('message')?.innerString
   const messageTime = visual.get('messageTime')?.innerNumber
-  return { image, position: { x, y }, text, textColor, message, messageTime }
+  return { image, position: { x, y }, text, textColor, textSize, message, messageTime }
 }
 
 function visualsOf(interpreter: Interpreter): RuntimeObject[] {
@@ -113,7 +114,7 @@ describe('visualState', function () {
 
     it('soldiers do not get any 3D key', () => {
       const soldier = states.find(state => state.image === 'soldado.png')!
-      Object.keys(soldier).should.have.members(['image', 'position', 'text', 'textColor', 'message', 'messageTime'])
+      Object.keys(soldier).should.have.members(['image', 'position', 'text', 'textColor', 'textSize', 'message', 'messageTime'])
     })
 
     it('the camera carries its angle, exact position, HUD and colors', () => {
@@ -223,7 +224,7 @@ describe('visualState', function () {
     })
 
     it('other visuals do not get any new key', () => {
-      Object.keys(states[3]).should.have.members(['image', 'position', 'text', 'textColor', 'message', 'messageTime'])
+      Object.keys(states[3]).should.have.members(['image', 'position', 'text', 'textColor', 'textSize', 'message', 'messageTime'])
     })
   })
 })
